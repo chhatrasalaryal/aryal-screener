@@ -77,7 +77,9 @@ PAGES.alerts=function(){
     say("info","Saving…");secret(s).then(function(){say("ok","Saved. Send a test message to check it.");$("#bt").value=$("#ci").value=""}).catch(function(e){say("bad",e.message)})};
   $("#te").onclick=function(){if(!key()){say("bad","Paste the GitHub key first (step 3).");return}say("info","Asking GitHub to send it. This takes about a minute.");gh("/actions/workflows/alerts.yml/dispatches",{m:"POST",b:{ref:"main",inputs:{test:"true"}}}).then(function(){say("ok","On its way. If nothing arrives in two minutes, check the bot token and chat ID, and that you pressed Start in your bot.")}).catch(function(e){say("bad",e.message)})}};
 DESK.refresh=function(){
-  if(!tok()){app.innerHTML=head("Connect the refresh button","One time only. It lets this page ask GitHub for a fresh update.")+'<div class="card" style="max-width:620px">'+keyHelp+'<div class="row" style="margin-top:12px"><button class="btn p" id="gs1">Save and refresh</button><a class="btn" href="#/today" id="bk1">Not now</a></div></div><p class="foot">You don\'t need this day to day: the site updates itself after the close and again in the evening.</p>';$("#bk1").onclick=function(e){e.preventDefault();route()};$("#gs1").onclick=function(){var v=$("#gk").value.trim();if(v){localStorage.setItem("aryal_gh",v);route();DESK.refresh()}};return}
+  if(!tok()){                                  /* no key needed: load the newest published data */
+    toast("Checking for newer data…");
+    fetch("data/meta.json?v="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(m){if(m.built!==META.built){toast("Newer data found. Loading it…");setTimeout(function(){location.reload()},700)}else toast("You have the latest data, updated "+META.built+".")}).catch(function(){toast("Could not check. Look at your internet and try again.")});return}
   toast("Asking GitHub for fresh data…");gh("/actions/workflows/update.yml/dispatches",{m:"POST",b:{ref:"main"}}).then(function(){toast("Update started. It takes 15 to 30 minutes, then reload this page.")}).catch(function(e){toast(e.message)})};
 
 /* ---------- Journal */
