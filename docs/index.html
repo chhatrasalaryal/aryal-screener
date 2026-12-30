@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Aryal Screener</title>
+<meta name="description" content="Every NSE stock, checked every evening.">
+<meta name="theme-color" content="#0A5C63">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..110,400..800&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>try{var t=localStorage.getItem("aryal_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<aside id="nav"></aside>
+<header id="top">
+  <a class="brand" href="#/today"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0A5C63"/><path d="M6 23h20" stroke="#fff" stroke-opacity=".45" stroke-width="2"/><rect x="8" y="14" width="6" height="9" fill="#fff"/><rect x="18" y="8" width="6" height="15" fill="#F2B134"/></svg><b>Aryal Screener</b></a>
+  <div class="find"><input id="q" type="search" placeholder="Search any company" autocomplete="off" aria-label="Search any company"><div id="hits" role="listbox"></div></div>
+  <a id="lights" href="#/outlook"></a>
+  <button id="theme" class="ico" aria-label="Switch light or dark">◐</button>
+</header>
+<main id="app" tabindex="-1"><p class="wait">Loading tonight's data…</p></main>
+<nav id="tabs"></nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+<script src="desk.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+name: Publish page changes
+on:
+  push: {branches: [main], paths: ["docs/**", ".github/workflows/site.yml"]}
+  workflow_dispatch:
+permissions: {contents: write}
+concurrency: {group: site, cancel-in-progress: false}
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: {GITHUB_TOKEN: "${{ github.token }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/deploy.sh load
+      - run: bash scripts/deploy.sh push

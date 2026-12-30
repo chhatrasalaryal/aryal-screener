@@ -1,0 +1,33 @@
+name: Telegram alerts
+on:
+  schedule:
+    - cron: "7,22,37,52 4-9 * * 1-5"   # about every 15 minutes, 9:37 to 15:22 IST; GitHub can run late
+    - cron: "11 10,13,16 * * 1-5"      # evening filings: 15:41, 18:41, 21:41 IST
+  workflow_dispatch:
+    inputs:
+      test: {description: "Send a test message", type: boolean, default: false}
+permissions: {contents: read}
+concurrency: {group: alerts, cancel-in-progress: false}
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      MY_ALERTS: ${{ secrets.MY_ALERTS }}
+    steps:
+      - id: on
+        run: if [ -n "$TELEGRAM_BOT_TOKEN" ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "Telegram is not connected yet."; fi
+      - uses: actions/checkout@v4
+        if: steps.on.outputs.yes
+      - uses: actions/setup-python@v5
+        if: steps.on.outputs.yes
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -q -r requirements.txt
+        if: steps.on.outputs.yes
+      - uses: actions/cache@v4
+        if: steps.on.outputs.yes
+        with: {path: sent.json, key: "sent-${{ github.run_id }}", restore-keys: sent-}
+      - run: python -W ignore scripts/alerts.py ${{ inputs.test && 'test' || 'live' }}
+        if: steps.on.outputs.yes
