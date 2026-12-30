@@ -370,6 +370,20 @@ class Stock:
     def cr(self):
         return self.lp * self.vol / 1e7
 
+    @property
+    def gap(self):
+        return (self.op / self.pc - 1) * 100 if self.op and self.pc else None
+
+    @property
+    def offday(self):
+        """Percent below today's high."""
+        return max(0.0, (1 - self.lp / self.hi) * 100) if self.hi else None
+
+    @property
+    def move10(self):
+        """Percent since the oldest price of the last 10 minutes."""
+        return (self.lp / self.hist[0][1] - 1) * 100 if len(self.hist) > 1 else None
+
     def set_circuits(self):
         """Use Fyers' own circuit prices when they belong to today, else work them out."""
         if self.band == 0:

@@ -1,12 +1,14 @@
 """Runs the live engine on GitHub Actions and publishes a fresh picture every minute.
 
   run.py day    from 9:05 IST until the close, or until a newer run takes over
+  run.py rules  outside market hours: picks up alert rules sent to the Telegram bot
   run.py once   one look at the market right now, any time of a trading day
 
 Everything goes to the `live` branch as a single commit, so the repo does not grow:
   s/20261230-1524.json   the last 12 minutes, one file each. New names are never held back by GitHub's cache
   now.json               the newest of them
   info.json              what the filters need to know about each stock, once a day
+  rules.json             your own alert rules, see rules.py
   today.json             today's alerts so far, so the next run carries on
 
 Prices come from Yahoo. With the secrets UPSTOX_TOKEN and LIVE_PASSCODE they come from Upstox, and every file except
@@ -24,6 +26,7 @@ import threading
 import time
 
 import engine as E
+import rules as R
 
 WORK, STATE = "/tmp/live", "/tmp/live_state"
 PASS, TOKEN = (os.environ.get(k, "").strip() for k in ("LIVE_PASSCODE", "UPSTOX_TOKEN"))
@@ -77,13 +80,16 @@ class Branch:
         git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
         git("remote", "add", "origin", f"https://x-access-token:{os.environ['GITHUB_TOKEN']}@github.com/{os.environ['GITHUB_REPOSITORY']}.git")
         self.mine = None
+        self.ok = False                 # did the last push arrive?
 
     def load(self):
         if git("fetch", "-q", "--depth", "1", "origin", "live", ok=True).returncode == 0:
             git("reset", "-q", "--hard", "FETCH_HEAD")
+            return git("rev-parse", "HEAD").stdout.strip()
 
     def push(self):
         """False when a newer run has taken over."""
+        self.ok = False
         git("add", "-A")
         tree = git("write-tree").stdout.strip()
         sha = git("commit-tree", tree, "-m", f"Live {E.now():%d %b %Y, %H:%M} IST").stdout.strip()
@@ -91,7 +97,7 @@ class Branch:
         for i in range(3):
             r = git("push", "-q", *lease, "origin", f"{sha}:refs/heads/live", ok=True)
             if r.returncode == 0:
-                self.mine = sha
+                self.mine, self.ok = sha, True
                 return True
             if "stale info" in r.stderr:
                 return False
@@ -147,8 +153,9 @@ def picture(e):
         return {
             "t": int(t), "day": e.day, "clock": e.clock().strftime("%H:%M"), "age": round(ages[len(ages) // 2]) if ages else None,
             "lag": round(getattr(e.source, "lag", 0) or 0), "problem": e.problem, "notice": e.notice, "src": getattr(e.source, "label", ""),
-            "k": ["s", "chp", "lp", "up", "dn", "at", "cr", "vx"],
-            "r": [[s.sym, round(s.chp, 2), s.lp, s.up, s.dn, s.at, round(s.cr, 2), round(s.vol / s.avgvol, 1) if s.avgvol else 0] for s in live],
+            "k": ["s", "chp", "lp", "up", "dn", "at", "cr", "vx", "gp", "dh", "mv"],
+            "r": [[s.sym, round(s.chp, 2), s.lp, s.up, s.dn, s.at, round(s.cr, 2), round(s.vol / s.avgvol, 1) if s.avgvol else 0,
+                   *(None if x is None else round(x, 2) for x in (s.gap, s.offday, s.move10))] for s in live],
             "fk": ["id", "time", "kind", "tone", "s", "text", "lp", "chp", "late"],
             "f": [[a["id"], a["time"], a["kind"], 1 if a["tone"] == "up" else 0, a["sym"], a["text"], a["lp"], a["chp"], 1 if a["late"] else 0] for a in e.feed]}
 
@@ -191,8 +198,40 @@ def prepare(e):
     print(e.notes, len(e.stocks), "stocks")
 
 
+def my_bot():
+    tok, chat = (os.environ.get(k, "").strip() for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"))
+    if not (tok and chat):
+        return None
+    bot = R.Bot(tok, chat, read("rules.json"))
+    bot.name()
+    return bot
+
+
+def collect():
+    """Between market days: store new rules within a day, before Telegram forgets them."""
+    if E.now().weekday() < 5 and 8 * 60 + 40 <= minute() < 15 * 60 + 45:
+        print("The live run does this during market hours.")
+        return
+    b = Branch()
+    b.mine = b.load()
+    bot = my_bot()
+    if not bot or not b.mine:
+        print("Telegram is not connected yet." if not bot else "No live branch yet.")
+        return
+    bot.poll()
+    if bot.changed:
+        write("rules.json", bot.book)
+        b.push()
+        if not b.ok:
+            raise SystemExit("The rules did not save. The next run tries again.")
+    bot.stored()
+    print(len(bot.book["rules"]), "rules")
+
+
 def main(mode):
     began = time.time()
+    if mode == "rules":
+        return collect()
     if mode == "day":
         if E.now().weekday() > 4 or minute() >= END:
             print("Outside market hours.")
@@ -236,6 +275,7 @@ def main(mode):
         threading.Thread(target=e.loop, args=(fn, wait), daemon=True).start()
     if tg:
         threading.Thread(target=e.loop, args=(e.tg_flush, 5), daemon=True).start()
+    bot = my_bot() if tg else None
     first = True
     while minute() < END and time.time() - began < MAX_RUN:
         time.sleep(60 - time.time() % 60 + 1)
@@ -249,9 +289,19 @@ def main(mode):
             e.fired["tg|hello"] = time.time()
             e.tg_send(f"<b>Aryal Live is running</b>\nPrices from {e.source.label}. You get a message when a stock is up 10% or more, or hits its upper circuit.")
         if got:
+            if bot:
+                try:
+                    bot.poll()
+                    if bot.changed:
+                        write("rules.json", bot.book)
+                    R.ring(e, bot.book, e.tg_send)
+                except Exception as x:
+                    print("rules:", type(x).__name__)
             if not publish(e, b, first):
                 print("A newer run has taken over.")
                 return
+            if bot and b.ok:
+                bot.stored()
             if first or minute() % 15 == 0:
                 print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "|", e.source.label, "|", e.problem, e.notice, e.tg_error)
             first = False

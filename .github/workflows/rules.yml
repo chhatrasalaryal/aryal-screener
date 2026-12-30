@@ -1,0 +1,22 @@
+name: Alert rules from Telegram
+on:
+  schedule:
+    - cron: "23 */2 * * *"     # the live run does this during market hours, so those runs stop at once
+  workflow_dispatch:
+permissions: {contents: write}
+concurrency: {group: rules, cancel-in-progress: false}
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: {GITHUB_TOKEN: "${{ github.token }}", PYTHONUNBUFFERED: "1"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q cryptography
+      - run: python live/run.py rules
+        env:
+          LIVE_PASSCODE: ${{ secrets.LIVE_PASSCODE }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

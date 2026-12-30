@@ -20,6 +20,7 @@ Every NSE stock (main board and SME), checked every evening. A static site on Gi
 - `site.yml`: publishes page changes with the last data.
 - `alerts.yml`: about every 15 minutes in market hours. Needs the secrets that the Alerts page saves.
 - `live.yml`: starts before 9:15 IST and reads free Yahoo prices until the close (`live/run.py`, `live/engine.py`). It publishes once a minute to the `live` branch, which `docs/live/` reads. If GitHub starts it late, the page says so. Run it by hand from the Actions tab if needed. With the secrets `UPSTOX_TOKEN` (a read-only Analytics Token, renewed yearly) and `LIVE_PASSCODE` (12 characters or more) prices come from Upstox and the published files are locked with the passcode.
+- `rules.yml`: every two hours outside the market, `live/run.py rules` stores alert rules you sent to your Telegram bot from the live page. During the market the live run does it every minute (`live/rules.py`).
 - Screen rules: `scripts/screens.py`. Their past results are measured by `replay()` in the same file.
 - Try it offline: `python scripts/build.py --sample`, then `cd docs && python -m http.server`.
 
