@@ -31,7 +31,7 @@ var head=function(t,p,x){return'<div class="hd"><div><h1>'+t+"</h1>"+(p?"<p>"+p+
 /* ---------- frame */
 var NAV=[["Every evening",[["today","Today"],["scan","Scanner"]]],["Every weekend",[["outlook","Market outlook"],["sectors","Sectors"]]],["Before you buy",[["esm","ESM radar"],["lockins","Lock-ins"],["ipos","IPOs"]]],["My desk",[["watch","Watchlist"],["hold","Holdings"],["alerts","Alerts"],["journal","Trade journal"]]],["",[["guide","How to use"]]]];
 function frame(p){
-  $("#nav").innerHTML='<div class="gp">Data to '+day(META.as)+"</div>"+NAV.map(function(g){return(g[0]?'<div class="gp">'+g[0]+"</div>":"")+g[1].map(function(a){return'<a href="#/'+a[0]+'"'+(p===a[0]?' class="on" aria-current="page"':"")+">"+a[1]+(a[0]==="watch"&&ME.watch.length?"<small>"+ME.watch.length+"</small>":"")+"</a>"}).join("")}).join("");
+  $("#nav").innerHTML='<div class="gp">Data to '+day(META.as)+'</div><a href="live/">Live alerts<small>market hours</small></a>'+NAV.map(function(g){return(g[0]?'<div class="gp">'+g[0]+"</div>":"")+g[1].map(function(a){return'<a href="#/'+a[0]+'"'+(p===a[0]?' class="on" aria-current="page"':"")+">"+a[1]+(a[0]==="watch"&&ME.watch.length?"<small>"+ME.watch.length+"</small>":"")+"</a>"}).join("")}).join("");
   $("#nav").classList.remove("open");
   $("#tabs").innerHTML=[["today","Today"],["scan","Scanner"],["sectors","Sectors"],["watch","My list"]].map(function(a){return'<a href="#/'+a[0]+'"'+(p===a[0]?' class="on"':"")+">"+a[1]+"</a>"}).join("")+'<button id="more">More</button>';
   $("#more").onclick=function(){$("#nav").classList.toggle("open")};

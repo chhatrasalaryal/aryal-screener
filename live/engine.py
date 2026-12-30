@@ -470,6 +470,7 @@ class Engine:
         self.ath_book = store.load("ath.json", {})
         self.ath_todo = deque()
         self.ath_late = {}
+        self.resumed = False            # carrying on from a run that ended minutes ago
         self.ema_all = False            # the web page shows these for the watchlist only
         self.depth_at = {}
         self.stocks, self.source = {}, None
@@ -762,7 +763,7 @@ class Engine:
         first, s.seen = not s.seen, True
         cl = self.clock()
         # things that happened before we were watching are listed, not rung
-        late = first and not self.demo and cl.hour * 60 + cl.minute >= 565
+        late = first and not self.demo and not self.resumed and cl.hour * 60 + cl.minute >= 565
 
         def fire(kind, tag, text, tone, again=0):
             a = self.make(s, t, kind, tag, text, tone, again, late)

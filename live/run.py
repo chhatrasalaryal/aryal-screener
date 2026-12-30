@@ -63,7 +63,7 @@ class Branch:
             if r.returncode == 0:
                 self.mine = sha
                 return True
-            if "stale info" in r.stderr or "rejected" in r.stderr:
+            if "stale info" in r.stderr:
                 return False
             time.sleep(3)
         print("push did not go through, trying again next minute")
@@ -144,6 +144,9 @@ def main(mode):
     e = E.Engine(E.Store(WORK))
     e.cfg.update(CFG)
     e.ema_all = True
+    if e.feed:
+        h, m = e.feed[-1]["time"].split(":")
+        e.resumed = minute() - int(h) * 60 - int(m) < 15
     # the big nightly file stays out of the published branch
     save, load = e.store.save, e.store.load
     keep = {}
