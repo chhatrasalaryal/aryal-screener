@@ -40,7 +40,8 @@ nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;
 </div></header>
 <main>
 <div id="notes" aria-live="polite"></div>
-<form id="lock" class="card" hidden style="max-width:440px;margin:24px auto"><h1>Enter your passcode</h1><p class="mute">Live prices are locked. You do this once on each device.</p><input name="user" autocomplete="username" value="Aryal Live" hidden><label class="f"><span>Passcode</span><input id="l-p" type="password" autocomplete="current-password"></label><button class="btn p">Open</button><p id="l-m" class="sm" role="alert"></p></form>
+<form id="lock" class="card" hidden style="max-width:440px;margin:24px auto"><h1>Enter your passcode</h1><p class="mute">Live prices are locked. You do this once, then this page gives you a private link that opens without it.</p><input name="user" autocomplete="username" value="Aryal Live" hidden><label class="f"><span>Passcode</span><input id="l-p" type="password" autocomplete="current-password"></label><button class="btn p">Open</button><p id="l-m" class="sm" role="alert"></p></form>
+<div id="pl" class="card" hidden style="margin-bottom:14px"><h2>Skip the passcode next time</h2><p class="mute">Copy your private link and bookmark it. It opens this page with nothing to type. Anyone who has the link can see your prices, so treat it like the passcode.</p><button class="btn p" data-pl>Copy my private link</button><input id="pl-i" readonly aria-label="Your private link" hidden style="margin-top:10px"><p id="pl-m" class="sm" role="status"></p></div>
 
 <style>
 .top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
@@ -103,6 +104,7 @@ dialog{border:0;padding:0;border-radius:14px;background:var(--card);color:var(--
 <section id="p-types" hidden>
 <div class="top"><h1>Alert types</h1></div><div class="card" id="types"></div></section>
 <p class="mute sm" style="margin-top:22px" id="foot">Prices are read by GitHub during market hours. For study, not investment advice.</p>
+<p id="pl-f" hidden><button class="btn" data-pl>Copy my private link</button></p>
 </main>
 
 <script>
@@ -219,12 +221,20 @@ const ist=()=>new Date(Date.now()+198e5),two=x=>String(x).padStart(2,"0"),mins=(
 const slot=m=>`s/${day().replace(/-/g,"")}-${two(m/60|0)}${two(m%60)}`,load=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json()};
 /* with Upstox prices the files are locked: AES-GCM, key made from the passcode. The passcode stays in this browser */
 let enc=null,key=null,sealed=null;const TE=new TextEncoder();
-const mkKey=async p=>crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:TE.encode("aryal-live-1"),iterations:6e5},await crypto.subtle.importKey("raw",TE.encode(p),"PBKDF2",false,["deriveKey"]),{name:"AES-GCM",length:256},false,["decrypt"]);
+const KU={name:"AES-GCM",length:256};let raw="";
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,""),unb=t=>Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+const rawOf=async p=>b64(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:TE.encode("aryal-live-1"),iterations:6e5},await crypto.subtle.importKey("raw",TE.encode(p),"PBKDF2",false,["deriveBits"]),256)),useRaw=t=>crypto.subtle.importKey("raw",unb(t),KU,false,["decrypt"]);
+/* a private link ends in #k=KEY. Browsers never send the part after # to any server */
+const linkK=(/^#k=([\w-]{43})$/.exec(location.hash)||[])[1]||"";
+const holdKey=t=>{raw=t;box.set("aryal_key",t);$("pl-f").hidden=false};
+async function open1(b){if(key)try{return await unlock(b,key)}catch(x){key=null}
+const p=box.get("aryal_pass","");for(const f of[()=>linkK,()=>box.get("aryal_key",""),()=>p?rawOf(p):""])try{const t=await f();if(!t)continue;const k=await useRaw(t),j=await unlock(b,k);key=k;holdKey(t);return j}catch(x){}}
+document.addEventListener("click",async e=>{if(!e.target.closest("[data-pl]")||!raw)return;const u=location.origin+location.pathname+"#k="+raw;$("pl").hidden=false;$("pl-i").hidden=false;$("pl-i").value=u;$("pl").scrollIntoView({block:"center"});try{await navigator.clipboard.writeText(u);say("pl-m","Copied. Paste it in the address bar and bookmark it.",1)}catch(x){$("pl-i").select();say("pl-m","Copy the link above, then bookmark it.",1)}});
 const unlock=async(b,k)=>{const d=await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(0,12)},k,b.slice(12));return JSON.parse(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream("gzip"))).text())};
 const ask=t=>{$("lock").hidden=false;$("p-live").hidden=$("p-mystocks").hidden=$("p-types").hidden=true;$("notes").innerHTML="";$("stat").textContent="Locked";say("l-m",t)};
-const shut=()=>{key=null;const e=Error("locked");e.locked=box.get("aryal_pass","")?"That passcode no longer works. Enter the new one.":" ";return e};
-async function get(name,q=""){if(enc!==false){const r=await fetch(REPO+name+".bin"+q);if(r.ok){enc=true;const b=await r.arrayBuffer(),p=box.get("aryal_pass","");if(!key&&p)key=await mkKey(p);if(key)try{return await unlock(b,key)}catch(x){}sealed=b;throw shut()}if(enc||r.status!=404)throw Error(r.status);enc=false}return load(REPO+name+".json"+q)}
-$("lock").onsubmit=async e=>{e.preventDefault();const p=$("l-p").value.trim();if(!p||!sealed)return;say("l-m","Opening…",1);try{const k=await mkKey(p),j=await unlock(sealed,k);key=k;box.set("aryal_pass",p);$("lock").hidden=true;$("l-p").value="";page();await take(j,REPO);status()}catch(x){say("l-m","That passcode did not work. Check it and try again.")}};
+const shut=()=>{key=null;const e=Error("locked");e.locked=linkK?"This private link no longer works. Enter the passcode.":box.get("aryal_key","")||box.get("aryal_pass","")?"That passcode no longer works. Enter the new one.":" ";return e};
+async function get(name,q=""){if(enc!==false){const r=await fetch(REPO+name+".bin"+q);if(r.ok){enc=true;const b=await r.arrayBuffer(),j=await open1(b);if(j)return j;sealed=b;throw shut()}if(enc||r.status!=404)throw Error(r.status);enc=false}return load(REPO+name+".json"+q)}
+$("lock").onsubmit=async e=>{e.preventDefault();const p=$("l-p").value.trim();if(!p||!sealed)return;say("l-m","Opening…",1);try{const t=await rawOf(p),k=await useRaw(t),j=await unlock(sealed,k);key=k;holdKey(t);box.set("aryal_pass","");$("lock").hidden=true;$("pl").hidden=false;$("l-p").value="";page();await take(j,REPO);status()}catch(x){say("l-m","That passcode did not work. Check it and try again.")}};
 const rows=(k,r)=>r.map(v=>Object.fromEntries(k.map((x,i)=>[x,v[i]])));let infoDay="",tried={};
 async function info(d,base){if(infoDay==d)return;try{const j=await load(base+"info.json?d="+d);if(j.r){I=Object.fromEntries(Object.entries(j.r).map(([s,v])=>[s,Object.fromEntries(j.k.map((k,i)=>[k,v[i]]))]));infoDay=j.day}}catch(e){}}
 async function take(j,base){if(j.t<=S.t)return;if(S.day&&j.day!=S.day){top=0;local=[]}await info(j.day,base);
