@@ -151,7 +151,35 @@ def add_months(d, n):
     return date(y, m, min(d.day, 28))
 
 
-def lockins(book, px, stats, today):
+def issue_shares(book, known, today, most=70):
+    """{symbol: shares sold in the IPO}, read from NSE's issue page. Only for IPOs whose anchor dates are still near."""
+    n = 0
+    for r in book.get("ipos", []):
+        s = r.get("sym")
+        if not s or r["type"] == "I" or r.get("size") or s in known or r["close"] < (today - timedelta(days=95)).isoformat() or n >= most:
+            continue
+        n += 1
+        x = get_json(f"{N}/api/ipo-detail?symbol={s}&series={'SME' if r['type'] == 'S' else 'EQ'}", N + "/market-data/all-upcoming-issues-ipo")
+        info = ((x or {}).get("issueInfo") or {}).get("dataList") or []
+        text = " ".join(str(q.get("value")) for q in info if re.search(r"issue size", str(q.get("title")), re.I))
+        text = re.sub(r"<[^>]+>", " ", text)
+        if n <= 3:
+            print("issue size text:", s, repr(text[:260]))
+        best = None
+        for m in re.finditer(r"(\d[\d,]{5,})\s*(?:equity\s+)?shares", text, re.I):
+            v = int(m[1].replace(",", ""))
+            best = max(best or 0, v)
+        if not best:
+            m = re.search(r"(?:Rs\.?|INR|₹)\s*([\d,.]+)\s*(crore|million|lakh)", text, re.I)
+            if m and r.get("hi"):
+                best = int(float(m[1].replace(",", "")) * {"crore": 1e7, "million": 1e6, "lakh": 1e5}[m[2].lower()] / r["hi"])
+        if best and r.get("hi") and 3e7 <= best * r["hi"] <= 5e11:
+            known[s] = best
+    print(f"issue sizes: looked up {n}, know {len(known)}")
+    return known
+
+
+def lockins(book, px, stats, today, sizes=None):
     """Dates follow SEBI's rules from the allotment date. Share counts are only an upper estimate for anchors."""
     c = px["Close"]
     up, past = [], []
@@ -164,7 +192,7 @@ def lockins(book, px, stats, today):
             al = date.fromisoformat(r["close"]) + timedelta(days=1)
             while al.weekday() > 4:
                 al += timedelta(days=1)
-        shares = r["size"] * 1e7 / r["hi"] if r.get("size") and r.get("hi") else None
+        shares = r["size"] * 1e7 / r["hi"] if r.get("size") and r.get("hi") else (sizes or {}).get(s)
         plan = [("Anchor, first half", al + timedelta(days=30), .15), ("Anchor, second half", al + timedelta(days=90), .15),
                 ("Pre-IPO holders", add_months(al, 6 if r["type"] == "M" else 12), None)]
         if r["type"] == "M":

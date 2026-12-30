@@ -331,7 +331,10 @@ def main():
     save("esm.json", esm)
     stats = {s: {"av": float(vol20[s]) if vol20[s] == vol20[s] else None, "so": F.get(s, {}).get("sh")} for s in C.columns}
     import nse as _n
-    save("lockins.json", soft("lock-ins", lambda: _n.lockins(ipo_book, px, stats, today), {"next": [], "past": []}))
+    sizes = state("issue_sizes.json") or {}
+    if not SAMPLE:
+        sizes = state("issue_sizes.json", soft("issue sizes", lambda: _n.issue_shares(ipo_book, sizes, today), sizes))
+    save("lockins.json", soft("lock-ins", lambda: _n.lockins(ipo_book, px, stats, today, sizes), {"next": [], "past": []}))
     save("drafts.json", draft)
 
     # ------------------------------------------------------------ one file per company
