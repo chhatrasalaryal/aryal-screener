@@ -193,13 +193,15 @@ def lockins(book, px, stats, today, sizes=None):
             while al.weekday() > 4:
                 al += timedelta(days=1)
         shares = r["size"] * 1e7 / r["hi"] if r.get("size") and r.get("hi") else (sizes or {}).get(s)
+        f = stats.get(s, {}).get("sf") or 1
+        shares = shares * f if shares else None
         plan = [("Anchor, first half", al + timedelta(days=30), .15), ("Anchor, second half", al + timedelta(days=90), .15),
                 ("Pre-IPO holders", add_months(al, 6 if r["type"] == "M" else 12), None)]
         if r["type"] == "M":
             plan.append(("Promoters' 20%", add_months(al, 18), None))
         p = c[s].dropna()
         for who, d, part in plan:
-            k = {"s": s, "n": r["name"], "who": who, "d": d.isoformat(), "ip": r.get("hi"), "t": r["type"]}
+            k = {"s": s, "n": r["name"], "who": who, "d": d.isoformat(), "ip": round(r["hi"] / f, 2) if r.get("hi") else None, "t": r["type"]}
             n = shares * part if shares and part else None
             vol = stats.get(s, {}).get("av")
             if n:

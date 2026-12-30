@@ -103,6 +103,7 @@ def main():
     if SAMPLE:
         import sample
         stocks, ind, seg, px, mac = sample.make()
+        splits = {}
     else:
         import fetch
         stocks = fetch.universe()
@@ -112,6 +113,8 @@ def main():
         if px["Close"].index[-1].date() == today and NOW.hour * 60 + NOW.minute < 15 * 60 + 45:
             px = {k: v.iloc[:-1] for k, v in px.items()}       # today's bar isn't finished
         px = fetch.fill_from_nse(px, pd.Timestamp(today))
+        px = soft('history of new listings', lambda: fetch.nse_history(px, stocks, pd.Timestamp(today)), px)
+        splits = fetch.SPLITS
         if px["Close"].iloc[-1].notna().sum() < 800 or (today - px["Close"].index[-1].date()).days > 6:
             raise SystemExit("Prices look incomplete, so the site keeps its last good copy.")
     C = px["Close"]
@@ -329,7 +332,14 @@ def main():
     esm["enter"].sort(key=lambda r: -var[r["s"]]["3"][0])
     esm["enter"] = esm["enter"][:120]
     save("esm.json", esm)
-    stats = {s: {"av": float(vol20[s]) if vol20[s] == vol20[s] else None, "so": F.get(s, {}).get("sh")} for s in C.columns}
+    adj = {}                                               # later splits and bonuses, to compare IPO prices fairly
+    for r in ipo_book["ipos"]:
+        f_ = float(np.prod([v for d, v in splits.get(r.get("sym"), []) if d > (r.get("list") or "9")] or [1]))
+        if f_ > 0 and f_ != 1:
+            adj[r["sym"]] = round(f_, 4)
+    say("IPOs with a later split or bonus:", adj)
+    save("ipo_adj.json", adj)
+    stats = {s: {"sf": adj.get(s, 1), "av": float(vol20[s]) if vol20[s] == vol20[s] else None, "so": F.get(s, {}).get("sh")} for s in C.columns}
     import nse as _n
     sizes = state("issue_sizes.json") or {}
     if not SAMPLE:
