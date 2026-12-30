@@ -9,6 +9,7 @@ if [ "$1" = load ]; then
     cp -r /tmp/prev/data/. docs/data/ 2>/dev/null || true
   fi
 else
+  for f in docs/*.js; do node --check "$f"; done          # stop here if a page script is broken
   rm -rf /tmp/site && cp -r docs /tmp/site && cp -r state /tmp/site/state 2>/dev/null || true
   touch /tmp/site/.nojekyll
   cd /tmp/site && git init -qb gh-pages
