@@ -6,7 +6,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
+import logging
+
 import yfinance as yf
+
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 CR = 1e7
 
@@ -71,12 +75,23 @@ def one(ticker):
     return out
 
 
+def forget_login():
+    """Yahoo sometimes stops accepting its own session key; dropping it makes yfinance ask for a new one."""
+    try:
+        from yfinance.data import YfData
+        d = YfData()
+        d._crumb = d._cookie = None
+    except Exception as e:
+        print("could not reset the Yahoo session:", repr(e)[:80])
+
+
 def refresh(path, stocks, order, results, budget=900, workers=3):
     """order = symbols by importance; results = {symbol: date of its latest results filing}."""
     book = {}
     if os.path.exists(path):
         with open(path) as fh:
             book = json.load(fh)
+    book = {s: b for s, b in book.items() if b.get("mc") or b.get("about")}
     today = date.today().isoformat()
 
     def due(s):
@@ -87,13 +102,13 @@ def refresh(path, stocks, order, results, budget=900, workers=3):
         return (1 if fresh_results else 2, b["at"])
 
     todo = sorted((s for s in order if book.get(s, {}).get("at", "") < today), key=lambda s: (due(s)[0], due(s)[1] if due(s)[0] else "", ))
-    end, done, bad, wait, pauses = time.time() + budget, 0, 0, 0, 0
+    end, done, bad, wait, pauses, empty = time.time() + budget, 0, 0, 0, 0, 0
 
     def job(s):
-        nonlocal done, bad, wait, pauses
+        nonlocal done, bad, wait, pauses, empty
         while time.time() < min(wait, end):
             time.sleep(3)
-        if time.time() > end or bad > 60 or pauses > 6:
+        if time.time() > end or bad > 60 or pauses > 9:
             return
         try:
             r = one(stocks[s]["y"])
@@ -109,11 +124,15 @@ def refresh(path, stocks, order, results, budget=900, workers=3):
             time.sleep(1.5)
             return
         if r:
+            empty = 0
             r["at"] = today
             book[s] = r
             done += 1
-        elif s not in book:
-            book[s] = {"at": today}
+        else:                       # an empty answer is usually Yahoo refusing, not a missing company
+            empty += 1
+            if empty >= 12 and time.time() > wait:
+                empty, wait, pauses = 0, time.time() + 60, pauses + 1
+                forget_login()
 
     with ThreadPoolExecutor(workers) as ex:
         list(ex.map(job, todo))

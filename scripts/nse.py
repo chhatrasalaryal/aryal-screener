@@ -151,31 +151,45 @@ def add_months(d, n):
     return date(y, m, min(d.day, 28))
 
 
+UNIT = {"cr": 1e7, "mi": 1e6, "la": 1e5, "bi": 1e9}
+
+
+def read_size(text, price):
+    """(shares in the whole issue, shares given to anchors) from NSE's sentence about the issue. Either can be None."""
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))
+    num = lambda s: float(s.replace(",", "").rstrip("."))
+    anchor, total = None, 0
+    m = re.search(r"anchor[^()]{0,60}?(\d[\d,]{4,})", text, re.I)
+    if m:
+        anchor = int(num(m[1]))
+    main = re.sub(r"\([^()]*anchor[^()]*\)", " ", text, flags=re.I)
+    for m in re.finditer(r"(?:Rs\.?|INR|₹)\s*(\d[\d,.]*)\s*(crore|cr\b|million|mn\b|lakh|lac|billion)|(\d[\d,]{4,})\s*(?:fully paid[- ]up )?(?:equity )?shares", main, re.I):
+        if m[1] and price:
+            total += num(m[1]) * UNIT.get(m[2].lower()[:2], 1e6) / price
+        elif m[3]:
+            total += num(m[3])
+    if not (price and 3e7 <= total * price <= 6e11):
+        total = None
+    if anchor and total and anchor > .5 * total:
+        anchor = None
+    return int(total) if total else None, anchor
+
+
 def issue_shares(book, known, today, most=70):
-    """{symbol: shares sold in the IPO}, read from NSE's issue page. Only for IPOs whose anchor dates are still near."""
+    """{symbol: [issue shares, anchor shares]} from NSE's issue page, for IPOs whose anchor dates are still near."""
     n = 0
+    known = {s: v for s, v in known.items() if isinstance(v, list)}
     for r in book.get("ipos", []):
         s = r.get("sym")
-        if not s or r["type"] == "I" or r.get("size") or s in known or r["close"] < (today - timedelta(days=95)).isoformat() or n >= most:
+        if not s or r["type"] == "I" or s in known or r["close"] < (today - timedelta(days=95)).isoformat() or r["close"] >= today.isoformat() or n >= most:
             continue
         n += 1
         x = get_json(f"{N}/api/ipo-detail?symbol={s}&series={'SME' if r['type'] == 'S' else 'EQ'}", N + "/market-data/all-upcoming-issues-ipo")
         info = ((x or {}).get("issueInfo") or {}).get("dataList") or []
-        text = " ".join(str(q.get("value")) for q in info if re.search(r"issue size", str(q.get("title")), re.I))
-        text = re.sub(r"<[^>]+>", " ", text)
-        if n <= 3:
-            print("issue size text:", s, repr(text[:260]))
-        best = None
-        for m in re.finditer(r"(\d[\d,]{5,})\s*(?:equity\s+)?shares", text, re.I):
-            v = int(m[1].replace(",", ""))
-            best = max(best or 0, v)
-        if not best:
-            m = re.search(r"(?:Rs\.?|INR|₹)\s*([\d,.]+)\s*(crore|million|lakh)", text, re.I)
-            if m and r.get("hi"):
-                best = int(float(m[1].replace(",", "")) * {"crore": 1e7, "million": 1e6, "lakh": 1e5}[m[2].lower()] / r["hi"])
-        if best and r.get("hi") and 3e7 <= best * r["hi"] <= 5e11:
-            known[s] = best
-    print(f"issue sizes: looked up {n}, know {len(known)}")
+        got = read_size(" ".join(str(q.get("value")) for q in info if re.search(r"issue size", str(q.get("title")), re.I)), r.get("hi"))
+        if any(got):
+            known[s] = list(got)
+    print(f"issue sizes: looked up {n}, know {len(known)}, {sum(1 for v in known.values() if v[1])} with the exact anchor count")
     return known
 
 
@@ -192,20 +206,21 @@ def lockins(book, px, stats, today, sizes=None):
             al = date.fromisoformat(r["close"]) + timedelta(days=1)
             while al.weekday() > 4:
                 al += timedelta(days=1)
-        shares = r["size"] * 1e7 / r["hi"] if r.get("size") and r.get("hi") else (sizes or {}).get(s)
+        whole, anchor = (sizes or {}).get(s) or (None, None)
+        shares = whole or (r["size"] * 1e7 / r["hi"] if r.get("size") and r.get("hi") else None)
         f = stats.get(s, {}).get("sf") or 1
-        shares = shares * f if shares else None
-        plan = [("Anchor, first half", al + timedelta(days=30), .15), ("Anchor, second half", al + timedelta(days=90), .15),
+        half = (anchor / 2 if anchor else shares * .15 if shares else 0) * f
+        plan = [("Anchor, first half", al + timedelta(days=30), half), ("Anchor, second half", al + timedelta(days=90), half),
                 ("Pre-IPO holders", add_months(al, 6 if r["type"] == "M" else 12), None)]
         if r["type"] == "M":
             plan.append(("Promoters' 20%", add_months(al, 18), None))
         p = c[s].dropna()
         for who, d, part in plan:
             k = {"s": s, "n": r["name"], "who": who, "d": d.isoformat(), "ip": round(r["hi"] / f, 2) if r.get("hi") else None, "t": r["type"]}
-            n = shares * part if shares and part else None
+            n = part or None
             vol = stats.get(s, {}).get("av")
             if n:
-                k["sh"] = round(n)
+                k["sh"], k["x"] = round(n), bool(anchor)
                 if vol:
                     k["dv"] = round(n / vol, 1)
                 so = stats.get(s, {}).get("so")
