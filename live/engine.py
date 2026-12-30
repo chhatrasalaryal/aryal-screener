@@ -117,6 +117,12 @@ class Store:
 
 
 # ---------------------------------------------------------------- price source
+def tv_link(sym):
+    """The name, opening its TradingView chart. TradingView writes M&M as M_M and BAJAJ-AUTO as BAJAJ_AUTO."""
+    code = urllib.parse.quote("NSE:" + sym.replace("&", "_").replace("-", "_"), safe="")
+    return f'<a href="https://www.tradingview.com/chart/?symbol={code}">{html.escape(sym)}</a>'
+
+
 class RateLimited(Exception):
     pass
 
@@ -977,7 +983,7 @@ class Engine:
         live, late = [a for a in items if not a["late"]], [a for a in items if a["late"]]
         for i in range(0, len(live), 20):
             self.tg_send("\n".join(
-                f"{'🟢' if a['tone'] == 'up' else '🔴'} <b>{html.escape(a['sym'])}</b> ₹{fmt(a['lp'])} ({a['chp']:+.1f}%)\n{html.escape(a['text'])}"
+                f"{'🟢' if a['tone'] == 'up' else '🔴'} <b>{tv_link(a['sym'])}</b> ₹{fmt(a['lp'])} ({a['chp']:+.1f}%)\n{html.escape(a['text'])}"
                 for a in live[i:i + 20]))
         if late:
             by = {}
