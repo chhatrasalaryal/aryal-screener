@@ -32,9 +32,9 @@ def saved(name, value=None):
 
 
 def table(text):
-    d = pd.read_csv(io.StringIO(text))
+    d = pd.read_csv(io.StringIO(text), skipinitialspace=True)
     d.columns = [c.strip().upper().replace("_", " ") for c in d.columns]
-    return d.apply(lambda s: s.str.strip() if s.dtype == object else s)
+    return d.apply(lambda s: s if pd.api.types.is_numeric_dtype(s) else s.astype(str).str.strip())
 
 
 def universe():
