@@ -23,7 +23,12 @@ TAGS = [  # first match wins; anything else is routine paperwork and stays hidde
 TAGS = [(n, re.compile(p, re.I)) for n, p in TAGS]
 
 
+ROUTINE = re.compile(r"trading window|monitoring agency|newspaper|loss of share|duplicate share|certificate under|regulation 74|investor complaint|reg(ulation)?\.? ?(7|29|31)\(|schedule of (analyst|investor)|audio recording|grievance", re.I)
+
+
 def tag(desc, text):
+    if ROUTINE.search(desc) or ROUTINE.search(text[:260]):
+        return None
     for n, p in TAGS:
         if p.search(desc):
             return n
@@ -39,6 +44,7 @@ def filings(path, today, keep=120):
     if os.path.exists(path):
         with open(path) as fh:
             book = json.load(fh)
+    book["by"] = {s: [r for r in v if not ROUTINE.search(r[2])] for s, v in book["by"].items()}
     seen = {(s, r[0], r[3]) for s, v in book["by"].items() for r in v}
     fails = 0
     for back in range(keep, -1, -1):

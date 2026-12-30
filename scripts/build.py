@@ -116,6 +116,7 @@ def main():
             raise SystemExit("Prices look incomplete, so the site keeps its last good copy.")
     C = px["Close"]
     last = C.index[-1]
+    mac = {k: v[v.index <= last] for k, v in mac.items()}
     say("prices up to", last.date(), C.shape)
 
     # ------------------------------------------------------------ paperwork
@@ -151,7 +152,12 @@ def main():
     S = screens.define(x)
     say("screens worked out")
     weeks, bars = two_weeks(C.where(x.liquid))
-    results = {s: max(r[0][:10] for r in v if r[1] == "Results") for s, v in filed.items() if any(r[1] == "Results" for r in v)}
+    results = {}
+    for s, v in filed.items():                             # follow-up papers come days later; the news day is the first one
+        ds = sorted(r[0][:10] for r in v if r[1] == "Results")
+        if ds:
+            wk = f"{pd.Timestamp(ds[-1]) - pd.Timedelta(days=10):%Y-%m-%d}"
+            results[s] = next(d for d in ds if d >= wk)
     turn = x.turn.iloc[-1].fillna(0)
     order = [s for s in turn.sort_values(ascending=False).index if s in stocks]
     F = sample.fund(stocks) if SAMPLE else fund.refresh(os.path.join(STATE, "fund.json"), stocks, order, results, budget=int(os.environ.get("FUND_SECONDS", "900")))
