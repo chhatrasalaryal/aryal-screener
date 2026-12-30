@@ -134,6 +134,41 @@ def prices(stocks, period="5y"):
     return {k: v.mask(hole) for k, v in px.items()}
 
 
+def fill_from_nse(px, today):
+    """Yahoo can be late with the newest session. NSE's own daily file fills the gaps for the last few sessions."""
+    COL = {"Open": "OPEN PRICE", "High": "HIGH PRICE", "Low": "LOW PRICE", "Close": "CLOSE PRICE", "Volume": "TTL TRD QNTY"}
+    usual = px["Close"].iloc[-40:-6].notna().sum(axis=1).median()
+    for back in range(8, -1, -1):
+        d = today - pd.Timedelta(days=back)
+        if d.dayofweek > 4:
+            continue
+        have = px["Close"].loc[d].notna().sum() if d in px["Close"].index else 0
+        if have >= .985 * usual:
+            continue
+        t = get(f"{A}/products/content/sec_bhavdata_full_{d:%d%m%Y}.csv")
+        if not t or "CLOSE_PRICE" not in t[:400]:
+            print(f"{d:%d %b}: {have} of about {usual:.0f} stocks; no NSE file")
+            continue
+        b = table(t)
+        if pd.to_datetime(b["DATE1"].iloc[0], format="%d-%b-%Y") != d:        # NSE repeats the last file on holidays
+            continue
+        b = b[b["SERIES"].isin(["EQ", "BE", "BZ", "SM", "ST", "SZ"])].drop_duplicates("SYMBOL").set_index("SYMBOL")
+        for k, c in COL.items():
+            f = px[k]
+            if d not in f.index:
+                f = f.reindex(f.index.append(pd.DatetimeIndex([d])).sort_values())
+            v = pd.to_numeric(b[c], errors="coerce").reindex(f.columns)
+            f.loc[d] = f.loc[d].where(f.loc[d].notna(), v)
+            px[k] = f
+        print(f"{d:%d %b}: {have} stocks from Yahoo, {px['Close'].loc[d].notna().sum()} after NSE's file")
+    c = px["Close"]
+    while len(c) > 300 and c.iloc[-1].notna().sum() < .85 * usual:                # never build on half a day
+        print(f"::warning::{c.index[-1]:%d %b} is only partly loaded, so it is left out for now")
+        px = {k: v.iloc[:-1] for k, v in px.items()}
+        c = px["Close"]
+    return px
+
+
 def macro():
     out = {}
     for n, t in MACRO.items():

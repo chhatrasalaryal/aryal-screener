@@ -71,7 +71,7 @@ def one(ticker):
     return out
 
 
-def refresh(path, stocks, order, results, budget=900, workers=4):
+def refresh(path, stocks, order, results, budget=900, workers=3):
     """order = symbols by importance; results = {symbol: date of its latest results filing}."""
     book = {}
     if os.path.exists(path):
@@ -87,16 +87,22 @@ def refresh(path, stocks, order, results, budget=900, workers=4):
         return (1 if fresh_results else 2, b["at"])
 
     todo = sorted((s for s in order if book.get(s, {}).get("at", "") < today), key=lambda s: (due(s)[0], due(s)[1] if due(s)[0] else "", ))
-    end, done, bad = time.time() + budget, 0, 0
+    end, done, bad, wait, pauses = time.time() + budget, 0, 0, 0, 0
 
     def job(s):
-        nonlocal done, bad
-        if time.time() > end or bad > 60:
+        nonlocal done, bad, wait, pauses
+        while time.time() < min(wait, end):
+            time.sleep(3)
+        if time.time() > end or bad > 60 or pauses > 6:
             return
         try:
             r = one(stocks[s]["y"])
-            bad = max(0, bad - 1)
+            bad = 0
         except Exception as e:
+            if "Rate" in type(e).__name__ or "Too Many" in str(e):       # Yahoo asks for a break: everyone waits
+                if time.time() > wait:
+                    wait, pauses = time.time() + 90, pauses + 1
+                return
             bad += 1
             if bad in (1, 10, 60):
                 print("company numbers:", s, repr(e)[:120])

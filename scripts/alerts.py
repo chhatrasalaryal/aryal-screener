@@ -111,8 +111,9 @@ def match(row, f, keys):
 def eod(cfg):
     base = os.path.join(ROOT, "docs", "data")
     st, meta = json.load(open(os.path.join(base, "stocks.json"))), json.load(open(os.path.join(base, "meta.json")))
-    if st["as"] != NOW.strftime("%Y-%m-%d") or NOW.hour > 18:
-        print("Not today's first closing run; nothing to send.")
+    mark = os.path.join(ROOT, "state", "eod_sent.txt")
+    if st["as"] != NOW.strftime("%Y-%m-%d") or os.path.exists(mark) and open(mark).read() == st["as"]:
+        print("Nothing new since the last closing message.")
         return
     rows, keys = {r[st["k"].index("s")]: dict(zip(st["k"], r)) for r in st["r"]}, [s["k"] for s in meta["screens"]]
     out = []
@@ -138,6 +139,7 @@ def eod(cfg):
         two = {"GG": "both green: breakouts", "RR": "both red: fewer, smaller trades", "MX": "mixed: wait"}.get(meta["two"], "")
         out.insert(0, f"Mood {meta['mood']['v']}/100 · last two weeks {two}")
     send(out, f"After the close, {NOW:%d %b}")
+    open(mark, "w").write(st["as"])
     print(len(out), "lines sent")
 
 

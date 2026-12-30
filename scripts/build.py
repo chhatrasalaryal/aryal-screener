@@ -111,6 +111,7 @@ def main():
         px, mac = fetch.prices(stocks), fetch.macro()
         if px["Close"].index[-1].date() == today and NOW.hour * 60 + NOW.minute < 15 * 60 + 45:
             px = {k: v.iloc[:-1] for k, v in px.items()}       # today's bar isn't finished
+        px = fetch.fill_from_nse(px, pd.Timestamp(today))
         if px["Close"].iloc[-1].notna().sum() < 800 or (today - px["Close"].index[-1].date()).days > 6:
             raise SystemExit("Prices look incomplete, so the site keeps its last good copy.")
     C = px["Close"]
@@ -185,12 +186,12 @@ def main():
         h, l, c, v = (q[s].values[z][-250:] for q in (H_, L_, C_, V_))
         if len(c) < 60:
             continue
-        if rs[s] >= 60:
+        if rs[s] >= 70:
             r = screens.cup(h, l, c, v)
             if r:
                 member["cup"].add(s)
                 level[s] = ["Cup edge", r[1]]
-                extra.setdefault(s, {})["cup"] = [[f"Cup {r[0]} sessions long, {r[2] * 100:.0f}% deep", True], [f"Handle of {r[3]} sessions, shallow", True], ["Within 7% below or 5% above the edge", True]]
+                extra.setdefault(s, {})["cup"] = [[f"Cup {r[0]} sessions long, {r[2] * 100:.0f}% deep", True], [f"Handle of {r[3]} sessions, shallow", True], ["Within 5% of the cup's right edge", True]]
         r = screens.ihs(h[-170:], l[-170:], c[-170:])
         if r:
             member["ihs"].add(s)

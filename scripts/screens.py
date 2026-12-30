@@ -211,9 +211,9 @@ def cup(h, l, c, v):
             if (c[a:r + 1] < low + (left - low) / 3).mean() < .2:    # spent time at the bottom, not a V
                 continue
             hd = 1 - l[r + 1:].min() / edge
-            if not .02 <= hd <= .15 or hd > depth / 2 or l[r + 1:].min() < low + (edge - low) / 2:
+            if not .02 <= hd <= .12 or hd > depth / 2 or l[r + 1:].min() < low + (edge - low) / 2:
                 continue
-            if c[-1] < edge * .93 or c[-1] > edge * 1.05:
+            if c[-1] < edge * .95 or c[-1] > edge * 1.05 or edge < h.max() * .85:
                 continue
             best = max(best or (0, 0, 0, 0), (w, float(edge), float(depth), hl))
     return best
@@ -235,9 +235,9 @@ def ihs(h, l, c):
                 if not (l[b] < l[a] * .97 and l[b] < l[d] * .97 and abs(l[a] / l[d] - 1) <= .12):
                     continue
                 neck = max(h[a:b + 1].max(), h[b:d + 1].max())
-                if min(h[a:b + 1].max(), h[b:d + 1].max()) < neck * .92 or h[max(0, a - 40):a + 1].max() < neck * 1.05:
+                if min(h[a:b + 1].max(), h[b:d + 1].max()) < neck * .92 or h[max(0, a - 60):a + 1].max() < neck * 1.12:
                     continue
-                if neck * .94 <= c[-1] <= neck * 1.05:
+                if neck * .97 <= c[-1] <= neck * 1.05:
                     return float(neck), [float(l[a]), float(l[b]), float(l[d])]
     return None
 

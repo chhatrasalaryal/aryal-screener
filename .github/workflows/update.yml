@@ -27,8 +27,6 @@ jobs:
       - name: Download and build
         run: python -W ignore scripts/build.py
         env: {FUND_SECONDS: "${{ inputs.fund_seconds || '900' }}"}
-      - name: Publish
-        run: bash scripts/deploy.sh push
       - name: Telegram, end of day
         continue-on-error: true
         run: python -W ignore scripts/alerts.py eod
@@ -36,3 +34,5 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MY_ALERTS: ${{ secrets.MY_ALERTS }}
+      - name: Publish
+        run: bash scripts/deploy.sh push
