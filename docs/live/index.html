@@ -56,6 +56,7 @@ nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;
 .al{display:grid;grid-template-columns:46px minmax(0,1fr) auto 32px;gap:2px 8px;padding:9px 0;border-top:1px solid var(--line);align-items:center}
 .al time,.al small{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}.al a{font-weight:700;color:var(--ink);text-decoration:none}.al span{grid-column:2/4}.al .pc{font-weight:700;font-variant-numeric:tabular-nums}
 .x{border:0;background:none;color:var(--mute);width:32px;height:32px;border-radius:6px;cursor:pointer;font-size:18px;line-height:1;padding:0}.x:hover{background:var(--soft);color:var(--ink)}.x.on{color:#D9940F}
+.tvr{display:flex;flex-wrap:wrap;gap:0 16px}.tvb{border:0;background:none;color:var(--ac);font-weight:600;font-size:14px;min-height:40px;padding:4px 0;cursor:pointer}.tvb:hover{text-decoration:underline}
 .tv,.al a.tv{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:-6px 0;vertical-align:middle;color:var(--mute)}.tv:hover,.al a.tv:hover{color:var(--ac)}
 .al.new{animation:in 2.5s}@keyframes in{from{background:var(--acbg)}}
 .tw{overflow:auto;max-height:640px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:6px 7px;border-top:1px solid var(--line);white-space:nowrap}th{position:sticky;top:0;background:var(--card);border:0;z-index:1}th button{border:0;background:none;padding:8px 0;font-size:14px;color:var(--mute);font-weight:600;cursor:pointer}th button.on{color:var(--ac)}th:first-child,td:first-child{text-align:left}td a{font-weight:700;color:var(--ink);text-decoration:none}td:last-child{padding:0;width:64px}
@@ -73,8 +74,8 @@ nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;
 <div id="tip">Each dot is a stock, placed by its change today. Touch one to see it.</div>
 </div>
 <div class="two">
-<div class="card"><div class="sh"><h2>Alerts today</h2><button class="btn" data-f="alerts">Filters</button><p id="c-alerts"></p></div><div class="chips" id="kinds"></div><div id="feed"></div></div>
-<div class="card"><div class="sh"><h2>Stocks right now</h2><button class="btn" data-f="list">Filters</button><p id="c-list"></p></div><div class="chips" id="lists"></div><div class="tw"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div></div>
+<div class="card"><div class="sh"><h2>Alerts today</h2><button class="btn" data-f="alerts">Filters</button><p id="c-alerts"></p></div><div class="chips" id="kinds"></div><div class="tvr"><button class="tvb" data-tvc="alerts">Copy for TradingView</button><button class="tvb" data-tvf="alerts">TradingView file</button></div><div id="feed"></div></div>
+<div class="card"><div class="sh"><h2>Stocks right now</h2><button class="btn" data-f="list">Filters</button><p id="c-list"></p></div><div class="chips" id="lists"></div><div class="tvr"><button class="tvb" data-tvc="list">Copy for TradingView</button><button class="tvb" data-tvf="list">TradingView file</button></div><div class="tw"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div></div>
 </div>
 </section>
 
@@ -95,7 +96,7 @@ dialog{border:0;padding:0;border-radius:14px;background:var(--card);color:var(--
 <section id="p-mystocks" hidden>
 <div class="top"><h1>My stocks</h1></div>
 <div class="half">
-<div class="card"><h2>Watchlist</h2><p class="mute">The same list as in Aryal Screener. These always show, whatever the filters say.</p><label class="f"><span>NSE symbols, with spaces or commas</span><textarea id="w-list" rows="5"></textarea></label><button class="btn p" id="w-save">Save watchlist</button><p id="w-msg" class="sm"></p></div>
+<div class="card"><h2>Watchlist</h2><p class="mute">The same list as in Aryal Screener. These always show, whatever the filters say.</p><label class="f"><span>NSE symbols, with spaces or commas</span><textarea id="w-list" rows="5"></textarea></label><button class="btn p" id="w-save">Save watchlist</button><p id="w-msg" class="sm"></p><div class="tvr"><button class="tvb" data-tvc="watch">Copy for TradingView</button><button class="tvb" data-tvf="watch">TradingView file</button></div></div>
 <div class="card"><h2>Price alerts</h2><p class="mute">Each rings once, while this page is open.</p>
 <form id="m-form"><label class="f"><span>NSE symbol</span><input id="m-sym" autocapitalize="characters" autocomplete="off"></label><div class="mm"><label class="f"><span>When the price is</span><select id="m-op"><option value="1">At or above</option><option value="0">At or below</option></select></label><label class="f"><span>Price, ₹</span><input id="m-price" inputmode="decimal"></label></div><button class="btn p">Add alert</button><p id="m-msg" class="sm"></p></form><div id="m-list"></div></div>
 <div class="card"><h2>Hidden stocks</h2><p class="mute">Stocks you removed with the × button. They stay out of all three sections.</p><div id="h-list"></div></div>
@@ -144,7 +145,8 @@ const keep=f=>S.r.filter(r=>!why(r,f));
 const extra=f=>Object.keys(MORE).filter(k=>has(f[k])).length;
 const label=(s,k)=>{const f=F(s),e=extra(f);return`<b style="color:var(--ink)">${n(k)} of ${n(S.r.length)}</b> stocks · ${PN[f.p]} filter${e?` and ${e} more rule${e>1?"s":""}`:""}${U[s]?" · set for this section only":""}`};
 
-const tvl=s=>`<a class="tv" target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent("NSE:"+s.replace(/[&-]/g,"_"))}" title="Open in TradingView" aria-label="Open ${esc(s)} in TradingView"><svg viewBox="1 1 18 18" width="20" height="20" aria-hidden="true"><path d="M5.5 3v14M14.5 3v14" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="6.5" width="5" height="7" rx="1" fill="currentColor"/><rect x="12" y="5" width="5" height="8" rx="1" fill="currentColor"/></svg></a>`;
+const tvn=s=>"NSE:"+s.replace(/[&-]/g,"_");let nowF=[],nowL=[];
+const tvl=s=>`<a class="tv" target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvn(s))}" title="Open in TradingView" aria-label="Open ${esc(s)} in TradingView"><svg viewBox="1 1 18 18" width="20" height="20" aria-hidden="true"><path d="M5.5 3v14M14.5 3v14" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="6.5" width="5" height="7" rx="1" fill="currentColor"/><rect x="12" y="5" width="5" height="8" rx="1" fill="currentColor"/></svg></a>`;
 const link=s=>(snap?`<a target="_blank" rel="noopener" href="https://chhatrasalaryal.github.io/aryal-screener/#/stock/${encodeURIComponent(s)}">${esc(s)}</a>`:`<a href="../#/stock/${encodeURIComponent(s)}">${esc(s)}</a>`)+tvl(s);
 const hideB=s=>`<button class="x" data-hide="${esc(s)}" aria-label="Hide ${esc(s)}" title="Hide this stock">×</button>`,starB=s=>`<button class="x${W().includes(s)?" on":""}" data-star="${esc(s)}" aria-label="Watchlist ${esc(s)}" title="Watchlist">${W().includes(s)?"★":"☆"}</button>`;
 const say=(i,t,ok)=>{$(i).textContent=t;$(i).className="sm "+(ok?"up":"dn")};
@@ -155,11 +157,11 @@ const lvl=a=>{const m=/^(?:Up|Down) (\d+)%/.exec(a.text);return m?+m[1]:99};
 function pass(a){if(a.kind=="mine")return true;if(U.off.includes(a.kind)||a.kind=="move"&&lvl(a)<U.lvl)return false;if(a.kind=="ema"&&!W().includes(a.s))return false;const r=BY[a.s];return!!r&&!why(r,F("alerts"))}
 const inKind=a=>kind=="all"||(kind=="circuit"?["uc","lc","open","near","queue"].includes(a.kind):kind=="mine"?["mine","ema"].includes(a.kind)||W().includes(a.s):kind=="move"?["move","gap"].includes(a.kind):a.kind==kind);
 const feed=()=>local.concat(S.f).sort((a,b)=>a.time==b.time?0:a.time<b.time?1:-1);
-function drawFeed(from=1e9){const all=feed().filter(pass),l=all.filter(inKind);$("c-alerts").innerHTML=label("alerts",keep(F("alerts")).length)+` · ${n(all.length)} alerts`;
+function drawFeed(from=1e9){const all=feed().filter(pass),l=all.filter(inKind);$("c-alerts").innerHTML=label("alerts",keep(F("alerts")).length)+` · ${n(all.length)} alerts`;nowF=[...new Set(l.map(a=>a.s))];
 $("feed").innerHTML=l.length?l.slice(0,250).map(a=>`<div class="al${a.id>from?" new":""}"><time>${a.time}</time><div>${link(a.s)} <small>₹${n(a.lp)}</small></div><b class="pc ${cl(a.chp)}">${pc(a.chp)}</b>${a.kind=="mine"?"<i></i>":hideB(a.s)}<span class="${a.tone?"up":"dn"}">${esc(a.text)}${a.late?" <small>· earlier</small>":""}</span></div>`).join("")+(l.length>250?`<div class="none">Showing the newest 250 of ${n(l.length)}</div>`:""):'<div class="none">No alerts match your filters.</div>'}
 function drawTable(){const k=keep(F("list")),f=LIST.find(l=>l[0]==list),d=sort||(list=="vol"?["vx",-1]:["chp",["dn","lc"].includes(list)?1:-1]);$("c-list").innerHTML=label("list",k.length);
 $("th").innerHTML=COL.map(c=>`<th class="${["vx","cr"].includes(c[0])?"c5":""}" aria-sort="${d[0]==c[0]?d[1]>0?"ascending":"descending":"none"}"><button data-c="${c[0]}" class="${d[0]==c[0]?"on":""}">${c[1]}${d[0]==c[0]?d[1]>0?" ↑":" ↓":""}</button></th>`).join("")+"<th></th>";
-const r=k.filter(f[2]).sort((a,b)=>d[1]*(a[d[0]]>b[d[0]]?1:a[d[0]]<b[d[0]]?-1:0));
+const r=k.filter(f[2]).sort((a,b)=>d[1]*(a[d[0]]>b[d[0]]?1:a[d[0]]<b[d[0]]?-1:0));nowL=r.map(r=>r.s);
 $("tb").innerHTML=r.slice(0,150).map(r=>`<tr><td>${link(r.s)} ${r.at?`<span class="tag ${r.at=="U"?"up":"dn"}">${r.at=="U"?"UC":"LC"}</span>`:""}</td><td class="${cl(r.chp)}">${pc(r.chp)}</td><td>${n(r.lp)}</td><td class="c5">${n(r.cr,r.cr<10?1:0)}</td><td class="c5">${r.vx?r.vx.toFixed(1)+"x":"–"}</td><td>${starB(r.s)}${hideB(r.s)}</td></tr>`).join("")+(r.length>150?`<tr><td colspan="6" class="none">Showing 150 of ${n(r.length)}</td></tr>`:"")||'<tr><td colspan="6" class="none">No stocks match your filters</td></tr>'}
 $("th").onclick=e=>{const b=e.target.closest("button");if(!b)return;const c=b.dataset.c;sort=sort&&sort[0]==c?[c,-sort[1]]:[c,c=="s"?1:-1];drawTable()};
 const chipK=()=>chips("kinds",KIND,kind,k=>{kind=k;chipK();drawFeed()}),chipL=()=>chips("lists",LIST,list,k=>{list=k;sort=null;chipL();drawTable()});
@@ -182,6 +184,12 @@ function drawAll(from){if(!S.r.length)return;drawTop();drawFeed(from);drawTable(
 /* ---- hide, star, undo */
 let tt;const toast=(t,undo)=>{$("toast").innerHTML=`<span>${esc(t)}</span>${undo?"<button>Undo</button>":""}`;$("toast").hidden=false;if(undo)$("toast").querySelector("button").onclick=()=>{undo();$("toast").hidden=true};clearTimeout(tt);tt=setTimeout(()=>$("toast").hidden=true,5000)};
 $("p-live").addEventListener("click",e=>{const b=e.target.closest("[data-hide],[data-star]");if(!b)return;const h=b.dataset.hide,s=b.dataset.star;if(h){U.hide.push(h);save();drawAll();toast(h+" is hidden",()=>{U.hide=U.hide.filter(x=>x!=h);save();drawAll()})}else{const w=W();setW(w.includes(s)?w.filter(x=>x!=s):w.concat(s));drawAll()}});
+
+/* a list for a TradingView watchlist: paste it, or import the file. TradingView takes 1,000 at most */
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-tvc],[data-tvf]");if(!b)return;const f=b.dataset.tvf,k=f||b.dataset.tvc,a=k=="alerts"?nowF:k=="list"?nowL:W(),l=a.slice(0,1000),t=l.map(tvn).join(",");
+if(!l.length)return toast("There are no stocks here to send");const m=l.length+(l.length==1?" stock":" stocks")+(a.length>1000?" (the first 1,000)":"");
+if(f){const x=document.createElement("a"),nm=k=="alerts"?"alerts "+KIND.find(q=>q[0]==kind)[1]:k=="list"?LIST.find(q=>q[0]==list)[1]:"watchlist";x.href=URL.createObjectURL(new Blob([t],{type:"text/plain"}));x.download=`Aryal ${nm} ${S.day||day()}.txt`;x.click();toast(m+" saved. In TradingView: watchlist name, then Import list")}
+else{try{await navigator.clipboard.writeText(t)}catch(x){const q=document.createElement("textarea");q.value=t;document.body.append(q);q.select();document.execCommand("copy");q.remove()}toast(m+" copied. Paste in TradingView's Add symbol box")}});
 
 /* ---- the filter window */
 const N=(k,t,ph="any")=>`<label class="fl"><span>${t}</span><input id="x-${k}" data-k="${k}" inputmode="decimal" placeholder="${ph}" value="${esc(D[k])}"></label>`,NN=(a,b,t)=>`<div class="fl"><span>${t}</span><div class="mm"><input id="x-${a}" data-k="${a}" aria-label="${t}, from" inputmode="decimal" placeholder="from" value="${esc(D[a])}"><input id="x-${b}" data-k="${b}" aria-label="${t}, to" inputmode="decimal" placeholder="to" value="${esc(D[b])}"></div></div>`,
