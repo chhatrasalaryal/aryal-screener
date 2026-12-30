@@ -40,6 +40,7 @@ nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;
 </div></header>
 <main>
 <div id="notes" aria-live="polite"></div>
+<form id="lock" class="card" hidden style="max-width:440px;margin:24px auto"><h1>Enter your passcode</h1><p class="mute">Live prices are locked. You do this once on each device.</p><input name="user" autocomplete="username" value="Aryal Live" hidden><label class="f"><span>Passcode</span><input id="l-p" type="password" autocomplete="current-password"></label><button class="btn p">Open</button><p id="l-m" class="sm" role="alert"></p></form>
 
 <style>
 .top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
@@ -101,7 +102,7 @@ dialog{border:0;padding:0;border-radius:14px;background:var(--card);color:var(--
 
 <section id="p-types" hidden>
 <div class="top"><h1>Alert types</h1></div><div class="card" id="types"></div></section>
-<p class="mute sm" style="margin-top:22px" id="foot">Free Yahoo prices, read by GitHub during market hours. For study, not investment advice.</p>
+<p class="mute sm" style="margin-top:22px" id="foot">Prices are read by GitHub during market hours. For study, not investment advice.</p>
 </main>
 
 <script>
@@ -114,7 +115,7 @@ const box={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){r
 /* ---- filters. Presets set the quality rules, the rest is up to the person */
 const PRE={off:{pmin:"",turn:"",mcmin:"",dead:0,surv:0,sasm:0,t2t:0,band:0,weak:"off"},light:{pmin:20,turn:1,mcmin:"",dead:1,surv:1,sasm:0,t2t:1,band:0,weak:"off"},balanced:{pmin:30,turn:3,mcmin:500,dead:1,surv:1,sasm:0,t2t:1,band:1,weak:"two"},strict:{pmin:30,turn:10,mcmin:3000,dead:1,surv:1,sasm:1,t2t:1,band:1,weak:"one"}};
 const MORE={pmax:"",mcmax:"",cr:"",cmin:"",cmax:"",vx:"",rs:"",near:"",ma:"",sec:""},BASE={p:"balanced",...PRE.balanced,...MORE},PN={off:"Off",light:"Light",balanced:"Balanced",strict:"Strict",own:"My own"},SEC={map:"Market map",alerts:"Alerts today",list:"Stocks right now"};
-const KT=[["uc","Upper circuit","Hit or touched, and whether any sellers are left."],["lc","Lower circuit","Hit or touched, and whether any buyers are left."],["open","Circuit opens","A locked stock starts trading again."],["near","Close to a circuit","Within 1% of it."],["move","Big moves",""],["fast","Fast moves","3% or more within 10 minutes."],["vol","Volume","3 times a normal full day, or a sudden burst."],["gap","Gap open","Opens 3% or more away from yesterday's close."],["high","New highs","52-week, all-time and new-listing highs."],["ema","9 and 21-day average retest","My watchlist only."],["mine","My price alerts",""]];
+const KT=[["uc","Upper circuit","Hit or touched, and whether any sellers are left."],["lc","Lower circuit","Hit or touched, and whether any buyers are left."],["open","Circuit opens","A locked stock starts trading again."],["queue","Lower circuit sell queue shrinks","Waiting sell orders fall 80% from the day's peak. Needs Upstox prices."],["near","Close to a circuit","Within 1% of it."],["move","Big moves",""],["fast","Fast moves","3% or more within 10 minutes."],["vol","Volume","3 times a normal full day, or a sudden burst."],["gap","Gap open","Opens 3% or more away from yesterday's close."],["high","New highs","52-week, all-time and new-listing highs."],["ema","9 and 21-day average retest","My watchlist only."],["mine","My price alerts",""]];
 const KIND=[["all","All"],["circuit","Circuits"],["move","Big moves"],["fast","Fast moves"],["vol","Volume"],["high","New highs"],["mine","My stocks"]];
 const LIST=[["up","Rising",r=>r.chp>0],["dn","Falling",r=>r.chp<0],["uc","Upper circuit",r=>r.at=="U"],["near","Near upper circuit",r=>r.up&&r.at!="U"&&r.lp>=r.up*.98],["lc","Lower circuit",r=>r.at=="L"],["vol","High volume",r=>r.vx>=2],["mine","My watchlist",r=>W().includes(r.s)]];
 const COL=[["s","Stock"],["chp","Change"],["lp","Price"],["cr","₹ Cr"],["vx","Volume"]];
@@ -147,7 +148,7 @@ const chips=(el,l,cur,fn)=>{$(el).innerHTML=l.map(k=>`<button data-k="${k[0]}" a
 /* ---- alerts */
 const lvl=a=>{const m=/^(?:Up|Down) (\d+)%/.exec(a.text);return m?+m[1]:99};
 function pass(a){if(a.kind=="mine")return true;if(U.off.includes(a.kind)||a.kind=="move"&&lvl(a)<U.lvl)return false;if(a.kind=="ema"&&!W().includes(a.s))return false;const r=BY[a.s];return!!r&&!why(r,F("alerts"))}
-const inKind=a=>kind=="all"||(kind=="circuit"?["uc","lc","open","near"].includes(a.kind):kind=="mine"?["mine","ema"].includes(a.kind)||W().includes(a.s):kind=="move"?["move","gap"].includes(a.kind):a.kind==kind);
+const inKind=a=>kind=="all"||(kind=="circuit"?["uc","lc","open","near","queue"].includes(a.kind):kind=="mine"?["mine","ema"].includes(a.kind)||W().includes(a.s):kind=="move"?["move","gap"].includes(a.kind):a.kind==kind);
 const feed=()=>local.concat(S.f).sort((a,b)=>a.time==b.time?0:a.time<b.time?1:-1);
 function drawFeed(from=1e9){const all=feed().filter(pass),l=all.filter(inKind);$("c-alerts").innerHTML=label("alerts",keep(F("alerts")).length)+` · ${n(all.length)} alerts`;
 $("feed").innerHTML=l.length?l.slice(0,250).map(a=>`<div class="al${a.id>from?" new":""}"><time>${a.time}</time><div>${link(a.s)} <small>₹${n(a.lp)}</small></div><b class="pc ${cl(a.chp)}">${pc(a.chp)}</b>${a.kind=="mine"?"<i></i>":hideB(a.s)}<span class="${a.tone?"up":"dn"}">${esc(a.text)}${a.late?" <small>· earlier</small>":""}</span></div>`).join("")+(l.length>250?`<div class="none">Showing the newest 250 of ${n(l.length)}</div>`:""):'<div class="none">No alerts match your filters.</div>'}
@@ -205,7 +206,7 @@ $("w-save").onclick=()=>{const w=[...new Set($("w-list").value.split(/[\s,]+/).m
 $("m-form").onsubmit=e=>{e.preventDefault();const s=symb($("m-sym").value),p=+$("m-price").value;if(!BY[s])return say("m-msg",(s||"That")+" is not in today's prices. Use the NSE symbol, like TATAPOWER.");if(!(p>0))return say("m-msg","Enter a price above zero.");U.mine.push({id:Date.now(),s,up:+$("m-op").value,p});save();$("m-price").value="";say("m-msg","Added.",1);drawMine()};
 $("m-list").onclick=e=>{const b=e.target.closest("button");if(b){U.mine=U.mine.filter(a=>a.id!=b.dataset.id);save();drawMine()}};$("h-list").onclick=e=>{const b=e.target.closest("button");if(b){U.hide=U.hide.filter(s=>s!=b.dataset.s);save();drawMine();drawAll()}};
 $("q-form").onsubmit=e=>{e.preventDefault();const s=symb($("q-sym").value),r=BY[s];if(!r)return say("q-msg",(s||"That")+" has no price today. Use the NSE symbol, like TATAPOWER.");const w=why(r,U.all),i=r.i;say("q-msg",(w?`${s} is filtered out. ${w[0]}${w[1]?": "+w[1]:""}.`:`${s} is shown.`)+` (usual day ₹${n(i.turn||0,1)} Cr, ${i.mc?`market value ₹${n(i.mc,0)} Cr, `:""}${i.band?i.band+"% circuit":"no fixed circuit"}${signs(i).map(x=>", "+x).join("")})`,!w)};
-const page=()=>{const p=["mystocks","types"].includes(location.hash.slice(1))?location.hash.slice(1):"live";for(const a of document.querySelectorAll("nav a"))a.className=a.hash=="#"+p?"on":"";for(const q of["live","mystocks","types"])$("p-"+q).hidden=q!=p;if(p=="mystocks"){$("w-list").value=W().join(" ");drawMine()}if(p=="types")drawTypes();if(p=="live")drawMap()};addEventListener("hashchange",page);
+const page=()=>{if(!$("lock").hidden)return;const p=["mystocks","types"].includes(location.hash.slice(1))?location.hash.slice(1):"live";for(const a of document.querySelectorAll("nav a"))a.className=a.hash=="#"+p?"on":"";for(const q of["live","mystocks","types"])$("p-"+q).hidden=q!=p;if(p=="mystocks"){$("w-list").value=W().join(" ");drawMine()}if(p=="types")drawTypes();if(p=="live")drawMap()};addEventListener("hashchange",page);
 
 /* ---- sound */
 function beep(up){if(!sound||!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.frequency.setValueAtTime(up?660:440,t);o.frequency.setValueAtTime(up?880:330,t+.12);g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+.35);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.36)}
@@ -214,7 +215,15 @@ $("snd").onclick=()=>{sound=!sound;ac=ac||new AudioContext();ac.resume();$("snd"
 
 /* ---- data. Every minute gets its own file name, so GitHub's 5-minute cache never holds a new one back */
 const ist=()=>new Date(Date.now()+198e5),two=x=>String(x).padStart(2,"0"),mins=()=>ist().getUTCHours()*60+ist().getUTCMinutes(),day=()=>ist().toISOString().slice(0,10),openNow=()=>{const d=ist().getUTCDay();return d>0&&d<6&&mins()>=555&&mins()<=940};
-const slot=m=>`s/${day().replace(/-/g,"")}-${two(m/60|0)}${two(m%60)}.json`,load=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json()};
+const slot=m=>`s/${day().replace(/-/g,"")}-${two(m/60|0)}${two(m%60)}`,load=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json()};
+/* with Upstox prices the files are locked: AES-GCM, key made from the passcode. The passcode stays in this browser */
+let enc=null,key=null,sealed=null;const TE=new TextEncoder();
+const mkKey=async p=>crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:TE.encode("aryal-live-1"),iterations:6e5},await crypto.subtle.importKey("raw",TE.encode(p),"PBKDF2",false,["deriveKey"]),{name:"AES-GCM",length:256},false,["decrypt"]);
+const unlock=async(b,k)=>{const d=await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(0,12)},k,b.slice(12));return JSON.parse(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream("gzip"))).text())};
+const ask=t=>{$("lock").hidden=false;$("p-live").hidden=$("p-mystocks").hidden=$("p-types").hidden=true;$("notes").innerHTML="";$("stat").textContent="Locked";say("l-m",t)};
+const shut=()=>{key=null;const e=Error("locked");e.locked=box.get("aryal_pass","")?"That passcode no longer works. Enter the new one.":" ";return e};
+async function get(name,q=""){if(enc!==false){const r=await fetch(REPO+name+".bin"+q);if(r.ok){enc=true;const b=await r.arrayBuffer(),p=box.get("aryal_pass","");if(!key&&p)key=await mkKey(p);if(key)try{return await unlock(b,key)}catch(x){}sealed=b;throw shut()}if(enc||r.status!=404)throw Error(r.status);enc=false}return load(REPO+name+".json"+q)}
+$("lock").onsubmit=async e=>{e.preventDefault();const p=$("l-p").value.trim();if(!p||!sealed)return;say("l-m","Opening…",1);try{const k=await mkKey(p),j=await unlock(sealed,k);key=k;box.set("aryal_pass",p);$("lock").hidden=true;$("l-p").value="";page();await take(j,REPO);status()}catch(x){say("l-m","That passcode did not work. Check it and try again.")}};
 const rows=(k,r)=>r.map(v=>Object.fromEntries(k.map((x,i)=>[x,v[i]])));let infoDay="",tried={};
 async function info(d,base){if(infoDay==d)return;try{const j=await load(base+"info.json?d="+d);if(j.r){I=Object.fromEntries(Object.entries(j.r).map(([s,v])=>[s,Object.fromEntries(j.k.map((k,i)=>[k,v[i]]))]));infoDay=j.day}}catch(e){}}
 async function take(j,base){if(j.t<=S.t)return;if(S.day&&j.day!=S.day){top=0;local=[]}await info(j.day,base);
@@ -223,13 +232,13 @@ for(const a of U.mine.slice()){const r=BY[a.s];if(r&&(a.up?r.lp>=a.p:r.lp<=a.p))
 const ring=S.f.filter(a=>a.id>from&&!a.late&&pass(a));if(!first&&ring.length){beep(ring[ring.length-1].tone);popup(ring.length>1?ring.length+" new alerts":ring[0].s+" "+pc(ring[0].chp),ring.slice(0,4).map(a=>(ring.length>1?a.s+": ":"")+a.text).join("\n"))}
 drawAll(first?1e9:from);first=false}
 function status(){const old=Math.round(Date.now()/1e3-S.t),live=openNow()&&S.day==day(),d=S.day?new Date(S.day+"T00:00Z").toLocaleDateString("en-IN",{day:"numeric",month:"short",timeZone:"UTC"}):"";
-$("stat").textContent=!S.t?"Loading prices":live&&!snap&&old<600?`Live · updated ${S.clock}`:`Prices from ${d}, ${S.clock}`;
-let h="";if(snap)h='<div class="note">This is a saved picture of the market. The live page is at <a target="_blank" rel="noopener" href="https://chhatrasalaryal.github.io/aryal-screener/live/">chhatrasalaryal.github.io/aryal-screener/live</a></div>';else if(openNow()&&S.t&&(S.day!=day()||old>600))h=`<div class="note">The market is open, but no new prices have come for a while. GitHub sometimes starts the price reader late, and it stays off on holidays. This page keeps checking.</div>`;else if(S.t&&!openNow())h=`<div class="note">The market is closed. These are the prices from ${d}, ${S.clock}.</div>`;else if(S.lag>240&&openNow()&&mins()<930)h=`<div class="note">Yahoo's prices are running about ${Math.round(S.lag/60)} minutes late right now.</div>`;
-if($("notes").innerHTML!=h)$("notes").innerHTML=h}
-let busy=false;async function tick(){if(busy||snap)return;busy=true;try{
-if(!S.t){try{await take(await load(REPO+"now.json"),REPO)}catch(e){try{snap=true;await take(await load("now.json"),"")}catch(x){snap=false;$("notes").innerHTML='<div class="note bad">The prices did not load. Check your connection. This page will try again.</div>';return}}}
-if(openNow()&&!document.hidden){const m=mins();for(let i=m;i>m-4;i--){const u=slot(i),c=tried[u]||0;if(S.day==day()&&two(i/60|0)+":"+two(i%60)<=S.clock)break;if(c>3)continue;try{await take(await load(REPO+u+(c?"?"+c:"")),REPO);break}catch(e){tried[u]=c+1}}}
-else if(!openNow()&&Date.now()/1e3-S.t<7200)await take(await load(REPO+"now.json"),REPO).catch(()=>{})}finally{busy=false;status()}}
+$("stat").textContent=!S.t?"Loading prices":live&&!snap&&old<600?`Live · ${S.src||"Yahoo"} · updated ${S.clock}`:`Prices from ${d}, ${S.clock}`;
+let h="";if(snap)h='<div class="note">This is a saved picture of the market. The live page is at <a target="_blank" rel="noopener" href="https://chhatrasalaryal.github.io/aryal-screener/live/">chhatrasalaryal.github.io/aryal-screener/live</a></div>';else if(openNow()&&S.t&&(S.day!=day()||old>600))h=`<div class="note">The market is open, but no new prices have come for a while. GitHub sometimes starts the price reader late, and it stays off on holidays. This page keeps checking.</div>`;else if(S.t&&!openNow())h=`<div class="note">The market is closed. These are the prices from ${d}, ${S.clock}.</div>`;else if(S.src!="Upstox"&&S.lag>240&&openNow()&&mins()<930)h=`<div class="note">Yahoo's prices are running about ${Math.round(S.lag/60)} minutes late right now.</div>`;
+if(S.notice)h+=`<div class="note bad">${esc(S.notice)}</div>`;if($("notes").innerHTML!=h)$("notes").innerHTML=h}
+let busy=false;async function tick(){if(busy||snap||!$("lock").hidden)return;busy=true;try{
+if(!S.t){try{await take(await get("now"),REPO)}catch(e){if(e.locked)return ask(e.locked);try{snap=true;await take(await load("now.json"),"")}catch(x){snap=false;$("notes").innerHTML='<div class="note bad">The prices did not load. Check your connection. This page will try again.</div>';return}}}
+if(openNow()&&!document.hidden){const m=mins();for(let i=m;i>m-4;i--){const u=slot(i),c=tried[u]||0;if(S.day==day()&&two(i/60|0)+":"+two(i%60)<=S.clock)break;if(c>3)continue;try{await take(await get(u,c?"?"+c:""),REPO);break}catch(e){if(e.locked){S.t=0;return ask(e.locked)}tried[u]=c+1;if(c==3&&Date.now()/1e3-S.t>600)enc=null}}}
+else if(!openNow()&&Date.now()/1e3-S.t<7200)try{await take(await get("now"),REPO)}catch(e){if(e.locked){S.t=0;return ask(e.locked)}}}finally{busy=false;if($("lock").hidden)status()}}
 chipK();chipL();page();tick();setInterval(tick,20000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick()});
 }
 </script></body></html>

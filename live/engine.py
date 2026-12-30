@@ -1,6 +1,6 @@
 """The live price and alert engine behind docs/live. run.py drives it on GitHub Actions.
 The same engine can run on a PC, where it also serves its own page. It only reads prices. It never places orders."""
-import hashlib, html, json, os, random, re, statistics, sys, tempfile, threading, time, traceback, zipfile
+import gzip, hashlib, html, json, os, random, re, statistics, sys, tempfile, threading, time, traceback, zipfile
 import http.cookiejar, urllib.error, urllib.parse, urllib.request, webbrowser
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -24,6 +24,8 @@ YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/"
 PLANS = {
     "standard": {"batch": 50, "per_min": 38, "per_day": 4000, "gap": 1.0},
     "prime": {"batch": 1000, "per_min": 60, "per_day": 60000, "gap": 1.0},
+    # Upstox allows 500 stocks a request, 500 requests a minute and 2,000 in 30 minutes
+    "upstox": {"batch": 500, "per_min": 36, "per_day": 20000, "gap": 1.5},
     # free prices from Yahoo: no login, no published limit, so stay gentle
     "free": {"batch": 200, "per_min": 12, "per_day": 5000, "gap": 5.0},
 }
@@ -123,9 +125,73 @@ class LoginNeeded(Exception):
     pass
 
 
+class Upstox:
+    """Live exchange prices with a read-only Analytics Token, which lasts a year. It cannot place orders."""
+    free, plan, label, lag = True, "upstox", "Upstox", None
+    LIST = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
+
+    def __init__(self, token):
+        self.token, self.keys = token, None
+
+    def load_keys(self):
+        code, raw = fetch(self.LIST, timeout=60)
+        if code != 200:
+            raise RuntimeError(f"Upstox stock list did not download ({code})")
+        # the same company can appear under two series: remember each
+        self.keys = {f"NSE:{r['trading_symbol']}-{r.get('instrument_type')}": r["instrument_key"]
+                     for r in json.loads(gzip.decompress(raw)) if r.get("segment") == "NSE_EQ" and r.get("trading_symbol")}
+
+    def ask(self, keys):
+        code, raw = fetch("https://api.upstox.com/v3/market-quote/quotes?" + urllib.parse.urlencode({"instrument_key": ",".join(keys)}),
+                          headers={"Authorization": "Bearer " + self.token, "Accept": "application/json"})
+        try:
+            j = json.loads(raw)
+        except ValueError:
+            raise RuntimeError(f"Upstox sent an unreadable reply ({code})")
+        if code == 429:
+            raise RateLimited("Upstox is busy")
+        if code == 401:
+            raise LoginNeeded("token refused")
+        return code, j
+
+    def quotes(self, symbols):
+        if self.keys is None:
+            self.load_keys()
+        back = {self.keys[s]: s for s in symbols if s in self.keys}
+        for _ in range(6):
+            if not back:
+                return {}
+            code, j = self.ask(list(back))
+            if code == 200 and j.get("status") == "success":
+                break
+            err = (j.get("errors") or [{}])[0]
+            bad = str(err.get("invalidValue") or err.get("invalid_value") or "")
+            gone = [k for k in back if k in bad]
+            if not gone or len(gone) == len(back):      # not about one stock
+                raise RuntimeError(f"Upstox: {err.get('message') or code}")
+            for k in gone:
+                self.keys = {s: v for s, v in self.keys.items() if v != k}
+                back.pop(k)
+        else:
+            raise RuntimeError("Upstox refused several stocks, trying again")
+        out = {}
+        for q in j["data"].values():
+            s = back.get(q.get("instrument_token"))
+            if not s:
+                continue
+            o, d = q.get("ohlc") or {}, q.get("depth") or {}
+            best = lambda side: next((num(x.get("price")) for x in d.get(side) or [] if num(x.get("quantity")) > 0), 0)
+            lp = num(q.get("last_price"))
+            out[s] = {"lp": lp, "prev_close_price": num(q.get("prev_close_price")) or lp - num(q.get("net_change")),
+                      "volume": num(q.get("volume")) or num(o.get("volume")), "open_price": num(o.get("open")), "high_price": num(o.get("high")),
+                      "low_price": num(o.get("low")), "bid": best("buy"), "ask": best("sell"), "tt": num(q.get("last_trade_time")) / 1000,
+                      "up": num(q.get("upper_circuit_limit")), "dn": num(q.get("lower_circuit_limit")), "sellq": num(q.get("total_sell_quantity"))}
+        return out
+
+
 class Yahoo:
     """Free NSE prices, no account needed. Same shape of answer as Fyers."""
-    free = True
+    free, plan, label = True, "free", "Yahoo"
 
     def __init__(self):
         self.lag = None         # how old Yahoo's newest prices are, in seconds
@@ -470,6 +536,7 @@ class Engine:
         self.ath_book = store.load("ath.json", {})
         self.ath_todo = deque()
         self.ath_late = {}
+        self.notice = ""                # stays on the page until fixed
         self.resumed = False            # carrying on from a run that ended minutes ago
         self.ema_all = False            # the web page shows these for the watchlist only
         self.depth_at = {}
@@ -566,7 +633,7 @@ class Engine:
 
     @property
     def plan(self):
-        return "free" if self.is_free else self.cfg["plan"]
+        return self.source.plan if self.is_free else self.cfg["plan"]
 
     def count(self):
         if self.is_free:
@@ -582,7 +649,7 @@ class Engine:
         if not hot and s.live and s.up:
             hot = s.lp >= s.up * 0.98 or s.lp <= s.dn * 1.02
         if self.is_free:
-            return 15 if hot else 30
+            return (6 if hot else 12) if self.plan == "upstox" else (15 if hot else 30)
         if self.plan == "prime":
             return 3 if hot else 8
         if hot:
@@ -650,7 +717,7 @@ class Engine:
         except RateLimited:
             if self.is_free:
                 self.pause_until = t + 300
-                self.problem = "Yahoo asked us to slow down. Trying again in 5 minutes."
+                self.problem = self.source.label + " asked us to slow down. Trying again in 5 minutes."
                 return None
             self.limit_hits += 1
             # Fyers blocks the login for the day after more than 3 breaches: stop before that
@@ -661,6 +728,7 @@ class Engine:
                 self.source = self.free()
                 self.problem = "Too many Fyers requests today, so prices now come from Yahoo."
         except LoginNeeded:
+            self.notice = f"{getattr(self.source, 'label', 'Fyers')} did not accept its token, so prices come from Yahoo."
             self.need_login, self.source = True, self.free()
             self.problem = "Your Fyers login ended, so prices now come from Yahoo."
         except Exception as e:
@@ -750,6 +818,9 @@ class Engine:
         s.op, s.hi, s.lo = num(v.get("open_price")), num(v.get("high_price")) or lp, num(v.get("low_price")) or lp
         s.bid, s.ask = num(v.get("bid")), num(v.get("ask"))
         s.live, s.t = True, t
+        if v.get("up"):                 # today's own limits, straight from the exchange feed
+            s.m_up, s.m_lo, s.m_pc = v["up"], v.get("dn") or 0.0, pc
+        s.qask = v.get("sellq") or 0.0
         s.set_circuits()
         out = self.check(s, t)
         s.hist.append((t, lp))
@@ -802,6 +873,10 @@ class Engine:
                 fire("lc", "lc", f"Lower circuit ₹{fmt(s.dn)}" + (", no buyers" if s.ask > 0 and s.bid == 0 else ""), "down")
             elif s.lo <= s.dn + 0.001:
                 fire("lc", "lc", f"Touched lower circuit ₹{fmt(s.dn)}, now off it", "down")
+        if s.at == "L" and s.qask and c["queue_on"]:
+            s.qpeak = max(s.qpeak, s.qask)
+            if s.qask <= s.qpeak * 0.2:
+                fire("queue", "queue", f"Lower circuit sell queue down {(1 - s.qask / s.qpeak) * 100:.0f}% from its peak", "up")
         if c["open_on"]:
             if was == "U" and not s.at and s.lp < s.up * 0.997:
                 fire("open", "openU", "Upper circuit opened, sellers are back", "down", 900)

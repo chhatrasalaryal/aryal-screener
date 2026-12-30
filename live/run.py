@@ -8,7 +8,12 @@ Everything goes to the `live` branch as a single commit, so the repo does not gr
   now.json               the newest of them
   info.json              what the filters need to know about each stock, once a day
   today.json             today's alerts so far, so the next run carries on
+
+Prices come from Yahoo. With the secrets UPSTOX_TOKEN and LIVE_PASSCODE they come from Upstox, and every file except
+info.json (which holds nothing live) is locked with the passcode: same names, ending in .bin
 """
+import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -19,7 +24,12 @@ import time
 
 import engine as E
 
-WORK = "/tmp/live"
+WORK, STATE = "/tmp/live", "/tmp/live_state"
+PASS, TOKEN = (os.environ.get(k, "").strip() for k in ("LIVE_PASSCODE", "UPSTOX_TOKEN"))
+LOCK = None
+if len(PASS) >= 12:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    LOCK = AESGCM(hashlib.pbkdf2_hmac("sha256", PASS.encode(), b"aryal-live-1", 600000))
 MAX_RUN = 5.6 * 3600            # GitHub stops a job after 6 hours
 START, END = 9 * 60 + 5, 15 * 60 + 36
 CFG = {"preset": "off", "min_price": 0.0, "min_cr": 1.0, "up_levels": "5, 7, 10, 15", "down_levels": "5, 7, 10, 15",
@@ -70,11 +80,43 @@ class Branch:
         return True
 
 
-def write(name, obj):
+def write(name, obj, lock=True):
     p = os.path.join(WORK, name)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(obj, f, separators=(",", ":"), ensure_ascii=False)
+    raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode()
+    if LOCK and lock:
+        iv = os.urandom(12)
+        p, raw = p[:-5] + ".bin", iv + LOCK.encrypt(iv, gzip.compress(raw, 6), None)
+    with open(p, "wb") as f:
+        f.write(raw)
+
+
+def read(name):
+    """Whatever the last run left, locked or not. None when it is missing or the passcode has changed."""
+    p = os.path.join(WORK, name)
+    try:
+        if LOCK and os.path.exists(p[:-5] + ".bin"):
+            with open(p[:-5] + ".bin", "rb") as f:
+                raw = f.read()
+            return json.loads(gzip.decompress(LOCK.decrypt(raw[:12], raw[12:], None)))
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def tidy():
+    """Keep 12 minutes, and nothing of the other kind: open files must not stay once a passcode is set."""
+    kind, other = (".bin", ".json") if LOCK else (".json", ".bin")
+    slots = os.path.join(WORK, "s")
+    for n in os.listdir(slots):
+        if not n.endswith(kind):
+            os.remove(os.path.join(slots, n))
+    for old in sorted(os.listdir(slots))[:-12]:
+        os.remove(os.path.join(slots, old))
+    for n in ("now", "today"):
+        if os.path.exists(os.path.join(WORK, n + other)):
+            os.remove(os.path.join(WORK, n + other))
 
 
 def picture(e):
@@ -84,7 +126,7 @@ def picture(e):
         ages = sorted(t - s.t for s in live)
         return {
             "t": int(t), "day": e.day, "clock": e.clock().strftime("%H:%M"), "age": round(ages[len(ages) // 2]) if ages else None,
-            "lag": round(e.source.lag or 0) if e.source else None, "problem": e.problem,
+            "lag": round(getattr(e.source, "lag", 0) or 0), "problem": e.problem, "notice": e.notice, "src": getattr(e.source, "label", ""),
             "k": ["s", "chp", "lp", "up", "dn", "at", "cr", "vx"],
             "r": [[s.sym, round(s.chp, 2), s.lp, s.up, s.dn, s.at, round(s.cr, 2), round(s.vol / s.avgvol, 1) if s.avgvol else 0] for s in live],
             "fk": ["id", "time", "kind", "tone", "s", "text", "lp", "chp", "late"],
@@ -101,15 +143,13 @@ def publish(e, b, first):
     p = picture(e)
     if not p["r"]:
         return True
-    slots = os.path.join(WORK, "s")
-    os.makedirs(slots, exist_ok=True)
     write(f"s/{E.now():%Y%m%d-%H%M}.json", p)
     write("now.json", p)
-    for old in sorted(os.listdir(slots))[:-12]:
-        os.remove(os.path.join(slots, old))
     if first:
-        write("info.json", info(e))
+        write("info.json", info(e), lock=False)
     e.save_day()
+    write("today.json", e.store.load("today.json", {}))
+    tidy()
     return b.push()
 
 
@@ -141,19 +181,22 @@ def main(mode):
             time.sleep(20)
     b = Branch()
     b.load()
-    e = E.Engine(E.Store(WORK))
+    shutil.rmtree(STATE, ignore_errors=True)
+    store = E.Store(STATE)
+    store.save("today.json", read("today.json") or {})
+    e = E.Engine(store)
     e.cfg.update(CFG)
     e.ema_all = True
     if e.feed:
         h, m = e.feed[-1]["time"].split(":")
         e.resumed = minute() - int(h) * 60 - int(m) < 15
-    # the big nightly file stays out of the published branch
-    save, load = e.store.save, e.store.load
-    keep = {}
-    e.store.save = lambda n, o: keep.__setitem__(n, o) if n != "today.json" else save(n, o)
-    e.store.load = lambda n, d: keep.get(n, d) if n != "today.json" else load(n, d)
     prepare(e)
     e.source = E.Yahoo()
+    if TOKEN and LOCK:
+        e.source = E.Upstox(TOKEN)
+    elif TOKEN:
+        e.notice = "Upstox is ready but not in use: the passcode is missing or shorter than 12 characters."
+    print("Prices from", e.source.label, "| locked" if LOCK else "| open")
     if mode == "once":
         e.is_open = lambda t=None: True
         end = time.time() + 240
@@ -164,7 +207,7 @@ def main(mode):
             if e.ath_todo:
                 e.ath_step()
                 time.sleep(0.5)
-        print(len(e.feed), "alerts,", sum(s.live for s in e.stocks.values()), "stocks with a price today. Plain list:", e.source.simple, "|", e.problem)
+        print(len(e.feed), "alerts,", sum(s.live for s in e.stocks.values()), "stocks with a price today. From", e.source.label, "|", e.problem, e.notice)
         publish(e, b, True)
         return
     for fn, wait in ((e.tick, 0.25), (e.ath_step, 1.5)):
@@ -183,7 +226,7 @@ def main(mode):
                 print("A newer run has taken over.")
                 return
             if first or minute() % 15 == 0:
-                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "| plain list" if e.source.simple else "", "|", e.problem)
+                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "|", e.source.label, "|", e.problem, e.notice)
             first = False
 
 
