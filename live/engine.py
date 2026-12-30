@@ -549,6 +549,7 @@ class Engine:
         self.calls = deque()
         self.pause_until = 0.0
         self.tg_queue = deque()
+        self.tg_wants = lambda a: True  # which alerts also go to Telegram
         self.tg_error = ""
         self.last_ok = 0.0
         self.stale = 0
@@ -949,7 +950,8 @@ class Engine:
         for a in items:
             a["id"] = (self.feed[-1]["id"] + 1) if self.feed else 1
             self.feed.append(a)
-            self.tg_queue.append(a)
+            if self.tg_wants(a):
+                self.tg_queue.append(a)
         self.save_day()
 
     # ---- telegram

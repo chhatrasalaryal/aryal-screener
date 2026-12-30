@@ -23,3 +23,5 @@ jobs:
         env:                      # optional: both are needed for Upstox prices
           UPSTOX_TOKEN: ${{ secrets.UPSTOX_TOKEN }}
           LIVE_PASSCODE: ${{ secrets.LIVE_PASSCODE }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}     # optional: upper circuits and big moves on Telegram
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

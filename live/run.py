@@ -16,6 +16,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,25 @@ MAX_RUN = 5.6 * 3600            # GitHub stops a job after 6 hours
 START, END = 9 * 60 + 5, 15 * 60 + 36
 CFG = {"preset": "off", "min_price": 0.0, "min_cr": 1.0, "up_levels": "5, 7, 10, 15", "down_levels": "5, 7, 10, 15",
        "near_on": True, "fast_pct": 3.0, "vol_x": 3.0, "gap_pct": 3.0, "sme": False, "plan": "standard"}
+
+
+TG_KEEP = {**E.DEFAULTS, **E.PRESETS["balanced"], "preset": "balanced"}
+
+
+def telegram(e):
+    """With the secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID the strongest alerts also go to Telegram:
+    upper circuits and stocks up 10% or more, after the page's Balanced filter."""
+    tok, chat = (os.environ.get(k, "").strip() for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"))
+    if not (tok and chat):
+        return False
+    e.secret.update(tg_token=tok, tg_chat=chat)
+    by = {s.sym: s for s in e.stocks.values()}
+
+    def wants(a):
+        up = re.match(r"Up (\d+(?:\.\d+)?)%", a["text"]) if a["kind"] == "move" else None
+        return a["sym"] in by and (a["kind"] == "uc" or bool(up) and float(up[1]) >= 10 and by[a["sym"]].at != "U") and not E.verdict(by[a["sym"]], TG_KEEP, e.ready)
+    e.tg_wants = wants
+    return True
 
 
 def git(*a, ok=False):
@@ -197,6 +217,8 @@ def main(mode):
     elif TOKEN:
         e.notice = "Upstox is ready but not in use: the passcode is missing or shorter than 12 characters."
     print("Prices from", e.source.label, "| locked" if LOCK else "| open")
+    tg = mode == "day" and telegram(e)
+    print("Telegram:", "on" if tg else "off")
     if mode == "once":
         e.is_open = lambda t=None: True
         end = time.time() + 240
@@ -212,6 +234,8 @@ def main(mode):
         return
     for fn, wait in ((e.tick, 0.25), (e.ath_step, 1.5)):
         threading.Thread(target=e.loop, args=(fn, wait), daemon=True).start()
+    if tg:
+        threading.Thread(target=e.loop, args=(e.tg_flush, 5), daemon=True).start()
     first = True
     while minute() < END and time.time() - began < MAX_RUN:
         time.sleep(60 - time.time() % 60 + 1)
@@ -221,12 +245,15 @@ def main(mode):
         if not got and minute() > 9 * 60 + 40:
             print("No trades today: a holiday.")
             return
+        if got and tg and "tg|hello" not in e.fired:      # once a day, so silence never leaves you guessing
+            e.fired["tg|hello"] = time.time()
+            e.tg_send(f"<b>Aryal Live is running</b>\nPrices from {e.source.label}. You get a message when a stock is up 10% or more, or hits its upper circuit.")
         if got:
             if not publish(e, b, first):
                 print("A newer run has taken over.")
                 return
             if first or minute() % 15 == 0:
-                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "|", e.source.label, "|", e.problem, e.notice)
+                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "|", e.source.label, "|", e.problem, e.notice, e.tg_error)
             first = False
 
 
