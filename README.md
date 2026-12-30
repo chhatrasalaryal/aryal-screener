@@ -24,3 +24,13 @@ Every NSE stock (main board and SME), checked every evening. A static site on Gi
 - Try it offline: `python scripts/build.py --sample`, then `cd docs && python -m http.server`.
 
 For study only. Not investment advice.
+
+## Run your own copy
+Your copy, your GitHub account, your own keys. Everything stays free.
+1. Sign in to GitHub, open this page and click **Fork**, then **Create fork**.
+2. In your copy, open **Actions** and click the green button to allow workflows. On the left open **Update data** and click **Enable workflow**, then do the same for **Live prices** and **Publish page changes**.
+3. Still in **Update data**, click **Run workflow**. The first run takes 15 to 30 minutes.
+4. Open **Settings > Pages**. Under Branch choose `gh-pages` and `/ (root)`, then **Save**.
+5. Your site is at `https://YOUR-NAME.github.io/aryal-screener/`. Prices come from Yahoo.
+
+For Upstox prices, open **Settings > Secrets and variables > Actions > New repository secret** and add two: `UPSTOX_TOKEN` (in your own Upstox: Apps, Analytics, Generate Token) and `LIVE_PASSCODE` (12 characters or more, you type it once on each device). Never send the token to anyone.

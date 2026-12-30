@@ -15,7 +15,7 @@ QUOTES = "https://api-t1.fyers.in/data/quotes"
 MASTER = "https://public.fyers.in/sym_details/NSE_CM_sym_master.json"
 DEPTH = "https://api-t1.fyers.in/data/depth"
 # last night's prices, averages and circuit bands, from your own Aryal Screener
-SCREENER = "https://codeload.github.com/chhatrasalaryal/aryal-screener/zip/refs/heads/gh-pages"
+SCREENER = f"https://codeload.github.com/{os.environ.get('GITHUB_REPOSITORY') or 'chhatrasalaryal/aryal-screener'}/zip/refs/heads/gh-pages"
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/"
 
 # Fyers limits from 16 Oct 2026. Standard: 50 symbols/request, 50 requests/min,
@@ -27,7 +27,7 @@ PLANS = {
     # Upstox allows 500 stocks a request, 500 requests a minute and 2,000 in 30 minutes
     "upstox": {"batch": 500, "per_min": 36, "per_day": 20000, "gap": 1.5},
     # free prices from Yahoo: no login, no published limit, so stay gentle
-    "free": {"batch": 200, "per_min": 12, "per_day": 5000, "gap": 5.0},
+    "free": {"batch": 200, "per_min": 15, "per_day": 7000, "gap": 3.8},
 }
 
 DEFAULTS = {
@@ -649,7 +649,10 @@ class Engine:
         if not hot and s.live and s.up:
             hot = s.lp >= s.up * 0.98 or s.lp <= s.dn * 1.02
         if self.is_free:
-            return (6 if hot else 12) if self.plan == "upstox" else (15 if hot else 30)
+            if self.plan == "upstox":
+                return 6 if hot else 12
+            # Yahoo gives 200 stocks at a time, so stocks that really trade go first and sleepy ones wait
+            return 15 if hot else 30 if s.cr >= 1 or (s.q.get("turn") or 0) >= 1 else 240
         if self.plan == "prime":
             return 3 if hot else 8
         if hot:
