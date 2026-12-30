@@ -1,0 +1,188 @@
+"""Runs the live engine on GitHub Actions and publishes a fresh picture every minute.
+
+  run.py day    from 9:05 IST until the close, or until a newer run takes over
+  run.py once   one look at the market right now, any time of a trading day
+
+Everything goes to the `live` branch as a single commit, so the repo does not grow:
+  s/20261230-1524.json   the last 12 minutes, one file each. New names are never held back by GitHub's cache
+  now.json               the newest of them
+  info.json              what the filters need to know about each stock, once a day
+  today.json             today's alerts so far, so the next run carries on
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+import engine as E
+
+WORK = "/tmp/live"
+MAX_RUN = 5.6 * 3600            # GitHub stops a job after 6 hours
+START, END = 9 * 60 + 5, 15 * 60 + 36
+CFG = {"preset": "off", "min_price": 0.0, "min_cr": 1.0, "up_levels": "5, 7, 10, 15", "down_levels": "5, 7, 10, 15",
+       "near_on": True, "fast_pct": 3.0, "vol_x": 3.0, "gap_pct": 3.0, "sme": False, "plan": "standard"}
+
+
+def git(*a, ok=False):
+    r = subprocess.run(["git", "-C", WORK, *a], capture_output=True, text=True)
+    if r.returncode and not ok:
+        raise RuntimeError(f"git {a[0]} failed: {r.stderr[-300:].replace(os.environ.get('GITHUB_TOKEN') or chr(0), '***')}")
+    return r
+
+
+def minute():
+    t = E.now()
+    return t.hour * 60 + t.minute
+
+
+class Branch:
+    def __init__(self):
+        shutil.rmtree(WORK, ignore_errors=True)
+        os.makedirs(WORK)
+        git("init", "-qb", "live")
+        git("config", "user.name", "github-actions[bot]")
+        git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+        git("remote", "add", "origin", f"https://x-access-token:{os.environ['GITHUB_TOKEN']}@github.com/{os.environ['GITHUB_REPOSITORY']}.git")
+        self.mine = None
+
+    def load(self):
+        if git("fetch", "-q", "--depth", "1", "origin", "live", ok=True).returncode == 0:
+            git("reset", "-q", "--hard", "FETCH_HEAD")
+
+    def push(self):
+        """False when a newer run has taken over."""
+        git("add", "-A")
+        tree = git("write-tree").stdout.strip()
+        sha = git("commit-tree", tree, "-m", f"Live {E.now():%d %b %Y, %H:%M} IST").stdout.strip()
+        lease = ["--force"] if not self.mine else [f"--force-with-lease=live:{self.mine}"]
+        for i in range(3):
+            r = git("push", "-q", *lease, "origin", f"{sha}:refs/heads/live", ok=True)
+            if r.returncode == 0:
+                self.mine = sha
+                return True
+            if "stale info" in r.stderr or "rejected" in r.stderr:
+                return False
+            time.sleep(3)
+        print("push did not go through, trying again next minute")
+        return True
+
+
+def write(name, obj):
+    p = os.path.join(WORK, name)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(obj, f, separators=(",", ":"), ensure_ascii=False)
+
+
+def picture(e):
+    with e.lock:
+        t = time.time()
+        live = [s for s in e.stocks.values() if s.live]
+        ages = sorted(t - s.t for s in live)
+        return {
+            "t": int(t), "day": e.day, "clock": e.clock().strftime("%H:%M"), "age": round(ages[len(ages) // 2]) if ages else None,
+            "lag": round(e.source.lag or 0) if e.source else None, "problem": e.problem,
+            "k": ["s", "chp", "lp", "up", "dn", "at", "cr", "vx"],
+            "r": [[s.sym, round(s.chp, 2), s.lp, s.up, s.dn, s.at, round(s.cr, 2), round(s.vol / s.avgvol, 1) if s.avgvol else 0] for s in live],
+            "fk": ["id", "time", "kind", "tone", "s", "text", "lp", "chp", "late"],
+            "f": [[a["id"], a["time"], a["kind"], 1 if a["tone"] == "up" else 0, a["sym"], a["text"], a["lp"], a["chp"], 1 if a["late"] else 0] for a in e.feed]}
+
+
+def info(e):
+    keys = ["turn", "dead", "mc", "roe", "de", "sg", "fin", "fl", "off", "x50", "x200", "rs", "g", "n"]
+    return {"day": e.day, "as": e.as_of, "k": ["series", "band"] + keys,
+            "r": {s.sym: [s.series, s.band] + [s.q.get(k) for k in keys] for s in e.stocks.values()}}
+
+
+def publish(e, b, first):
+    p = picture(e)
+    if not p["r"]:
+        return True
+    slots = os.path.join(WORK, "s")
+    os.makedirs(slots, exist_ok=True)
+    write(f"s/{E.now():%Y%m%d-%H%M}.json", p)
+    write("now.json", p)
+    for old in sorted(os.listdir(slots))[:-12]:
+        os.remove(os.path.join(slots, old))
+    if first:
+        write("info.json", info(e))
+    e.save_day()
+    return b.push()
+
+
+def prepare(e):
+    """The stock list, last night's numbers and the circuit bands."""
+    for i in range(3):
+        try:
+            e.load_reference()
+            break
+        except Exception as x:
+            print("stock list:", type(x).__name__, x)
+            time.sleep(5)
+    if not e.stocks:                    # Fyers' public list did not load: use the screener's own
+        ref = e.download_screener()
+        e.stocks = {f"NSE:{s}-EQ": E.Stock(f"NSE:{s}-EQ", s) for s in ref["listed"] if s in ref["s"]}
+        E.apply_reference(e.stocks, ref)
+        e.ready = True
+    e.as_of = (e.store.load("reference.json", None) or {}).get("as")
+    print(e.notes, len(e.stocks), "stocks")
+
+
+def main(mode):
+    began = time.time()
+    if mode == "day":
+        if E.now().weekday() > 4 or minute() >= END:
+            print("Outside market hours.")
+            return
+        while minute() < START:
+            time.sleep(20)
+    b = Branch()
+    b.load()
+    e = E.Engine(E.Store(WORK))
+    e.cfg.update(CFG)
+    e.ema_all = True
+    # the big nightly file stays out of the published branch
+    save, load = e.store.save, e.store.load
+    keep = {}
+    e.store.save = lambda n, o: keep.__setitem__(n, o) if n != "today.json" else save(n, o)
+    e.store.load = lambda n, d: keep.get(n, d) if n != "today.json" else load(n, d)
+    prepare(e)
+    e.source = E.Yahoo()
+    if mode == "once":
+        e.is_open = lambda t=None: True
+        end = time.time() + 240
+        while time.time() < end and any(not s.asked for s in e.stocks.values()):
+            e.step()
+            time.sleep(0.5)
+        for _ in range(60):
+            if e.ath_todo:
+                e.ath_step()
+                time.sleep(0.5)
+        print(len(e.feed), "alerts,", sum(s.live for s in e.stocks.values()), "stocks with a price today. Plain list:", e.source.simple, "|", e.problem)
+        publish(e, b, True)
+        return
+    for fn, wait in ((e.tick, 0.25), (e.ath_step, 1.5)):
+        threading.Thread(target=e.loop, args=(fn, wait), daemon=True).start()
+    first = True
+    while minute() < END and time.time() - began < MAX_RUN:
+        time.sleep(60 - time.time() % 60 + 1)
+        if minute() < 9 * 60 + 15:
+            continue
+        got = any(s.live for s in e.stocks.values())
+        if not got and minute() > 9 * 60 + 40:
+            print("No trades today: a holiday.")
+            return
+        if got:
+            if not publish(e, b, first):
+                print("A newer run has taken over.")
+                return
+            if first or minute() % 15 == 0:
+                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "| plain list" if e.source.simple else "", "|", e.problem)
+            first = False
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "day")
