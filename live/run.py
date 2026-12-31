@@ -15,6 +15,7 @@ Everything goes to the `live` branch as a single commit, so the repo does not gr
 Prices come from Yahoo. With the secrets UPSTOX_TOKEN and LIVE_PASSCODE they come from Upstox, and every file except
 info.json (which holds nothing live) is locked with the passcode: same names, ending in .bin
 """
+import calendar
 import gzip
 import hashlib
 import json
@@ -25,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 
 import engine as E
 import news as NW
@@ -37,6 +39,7 @@ if len(PASS) >= 12:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     LOCK = AESGCM(hashlib.pbkdf2_hmac("sha256", PASS.encode(), b"aryal-live-1", 600000))
 MAX_RUN = 5.6 * 3600            # GitHub stops a job after 6 hours
+HAND = 5.2 * 3600               # by then the next run is started, and it takes over
 START, END = 9 * 60 + 5, 15 * 60 + 36
 CFG = {"preset": "off", "min_price": 0.0, "min_cr": 1.0, "up_levels": "5, 7, 10, 15", "down_levels": "5, 7, 10, 15",
        "near_on": True, "fast_pct": 3.0, "vol_x": 3.0, "gap_pct": 3.0, "sme": False, "plan": "standard"}
@@ -66,6 +69,42 @@ def git(*a, ok=False):
     if r.returncode and not ok:
         raise RuntimeError(f"git {a[0]} failed: {r.stderr[-300:].replace(os.environ.get('GITHUB_TOKEN') or chr(0), '***')}")
     return r
+
+
+def hub(path, body=None):
+    q = urllib.request.Request(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
+                               json.dumps(body).encode() if body else None,
+                               {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"], "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(q, timeout=20) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def next_run():
+    """Starts a fresh run. GitHub's own schedule is too unreliable to count on for this."""
+    try:
+        hub("actions/workflows/live.yml/dispatches", {"ref": "main", "inputs": {"mode": "day", "source": "upstox" if TOKEN else "yahoo"}})
+        print(E.now().strftime("%H:%M"), "Started the next run.")
+        return True
+    except Exception as x:
+        print("could not start the next run:", type(x).__name__, x)
+        return False
+
+
+def spare():
+    """True for a scheduled run when an older one is already waiting for the market or publishing prices."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "schedule":
+        return False
+    try:
+        me = int(os.environ["GITHUB_RUN_ID"])
+        if not any(r["id"] < me for r in hub("actions/workflows/live.yml/runs?status=in_progress&per_page=20")["workflow_runs"]):
+            return False
+        if minute() < START + 20:
+            return True
+        at = hub("commits/live")["commit"]["committer"]["date"]
+        return time.time() - calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ")) < 360
+    except Exception as x:
+        print("could not look for other runs:", type(x).__name__, x)
+        return False
 
 
 def minute():
@@ -243,8 +282,16 @@ def main(mode):
         if E.now().weekday() > 4 or minute() >= END:
             print("Outside market hours.")
             return
+        if spare():
+            print("Another run is already on it.")
+            return
+        waited = minute() < START
         while minute() < START:
             time.sleep(20)
+            if time.time() - began > HAND and next_run():
+                return
+        if waited and time.time() - began > 1800 and next_run():   # a fresh run has the whole day ahead of it
+            return
     b = Branch()
     b.load()
     shutil.rmtree(STATE, ignore_errors=True)
@@ -294,9 +341,12 @@ def main(mode):
         desk.run()
     except Exception as x:                  # news is an extra: prices go on without it
         print("news is off:", type(x).__name__, x)
-    first = True
+    first, handed = True, 0
     while minute() < END and time.time() - began < MAX_RUN:
         time.sleep(60 - time.time() % 60 + 1)
+        if time.time() - began > HAND and time.time() - handed > 600 and minute() < END - 10:
+            handed = time.time()
+            next_run()
         if minute() < 9 * 60 + 15:
             continue
         got = any(s.live for s in e.stocks.values())

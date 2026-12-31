@@ -1,15 +1,13 @@
 name: Live prices
 on:
-  schedule:                       # GitHub can start these late, so each has a spare. A newer run takes over from an older one
-    - cron: "47 2 * * 1-5"        # 08:17 IST, waits for 9:05
-    - cron: "22 3 * * 1-5"        # 08:52 IST
-    - cron: "35 6 * * 1-5"        # 12:05 IST, takes over for the afternoon
-    - cron: "5 7 * * 1-5"         # 12:35 IST
+  schedule:                       # GitHub skips many of these or starts them hours late, so there are many. The first one
+    - cron: "3,23,43 22,23 * * 0-4"  # waits for 9:05, the rest see it and stop. 03:33 to 05:13 IST
+    - cron: "3,23,43 0-9 * * 1-5"    # 05:33 to 15:13 IST
   workflow_dispatch:
     inputs:
       mode: {description: "day = until the close, once = one look now", type: choice, options: [day, once], default: day}
       source: {description: "yahoo = free prices, no account. upstox = use the saved UPSTOX_TOKEN", type: choice, options: [yahoo, upstox], default: yahoo}
-permissions: {contents: write}
+permissions: {contents: write, actions: write}   # actions: a run starts the next one before its time is up
 jobs:
   live:
     runs-on: ubuntu-latest
