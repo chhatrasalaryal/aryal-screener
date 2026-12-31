@@ -3,7 +3,8 @@
   n/SYMBOL.json   the latest of both for one stock, read by its chart page
   news.json       the newest line for each stock with an alert today, shown under the alert
 
-Headlines are looked up first for stocks with an alert, then slowly for the other stocks that really trade.
+Two ways to headlines: the news sites' own market feeds, matched against every company name every few minutes, and a
+search for one stock at a time. Searches go first for stocks with an alert, then slowly for the other stocks that really trade.
 Only the headline, the source, the time and the link are kept. Nothing here is a price, so these files stay open."""
 import html
 import json
@@ -31,6 +32,14 @@ SKIP = re.compile(r"facebook|instagram|youtube|linkedin|reddit|tradingview|howl|
 KNOWN = re.compile(r"economic times|moneycontrol|mint|business standard|business today|cnbc|ndtv|businessline|business line|hindu|financial express|reuters|bloomberg|"
                    r"times of india|zee business|pti|ians|\bani\b|india today|indian express|hindustan times|scanx|trade brains|upstox|angel one|equitymaster|outlook|fortune india|the week|"
                    r"et (now|auto|pharma|telecom|retail|energy|infra|bfsi)|inc42|entrackr|yourstory|forbes india|goodreturns|dalal street|capital market", re.I)
+FEEDS = [("The Economic Times", "https://economictimes.indiatimes.com/markets/stocks/news/rssfeeds/2146843.cms"),
+         ("The Economic Times", "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"),
+         ("The Economic Times", "https://economictimes.indiatimes.com/markets/stocks/earnings/rssfeeds/2146846.cms"),
+         ("Mint", "https://www.livemint.com/rss/markets"), ("Mint", "https://www.livemint.com/rss/companies"),
+         ("CNBC TV18", "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml"),
+         ("BusinessLine", "https://www.thehindubusinessline.com/markets/stock-markets/feeder/default.rss"),
+         ("BusinessLine", "https://www.thehindubusinessline.com/companies/feeder/default.rss"),
+         ("NDTV Profit", "https://feeds.feedburner.com/ndtvprofit-latest")]
 NSE_FILE = re.compile(r"https://nsearchives\.nseindia\.(com|in)/")
 KEEP_DAYS, STRONG = 7, {"uc", "lc", "move", "fast", "gap", "queue", "open"}
 
@@ -47,17 +56,31 @@ def about(title, name, sym):
     words = n.split()
     if not words:
         return False
-    if n in t or len(words) > 2 and " ".join(words[:2]) in t:
+    has = lambda x: re.search(rf"(?<!\w){re.escape(x)}(?!\w)", t) is not None
+    if has(n) or len(words) > 2 and " ".join(words[:2]) not in ("bank of", "state bank") and has(" ".join(words[:2])):
         return True
     if len(sym) >= 3 and re.search(rf"\b{re.escape(sym)}\b", title):
         return True
     return len(words[0]) >= 6 and words[0] not in COMMON and re.search(rf"\b{re.escape(words[0])}\b", t) is not None
 
 
-def parse(xml, name, sym, now):
+def best(rows):
+    """Newest first, one of each, and small sites only when nobody else wrote about it."""
+    seen, out = set(), []
+    for x in sorted(rows, reverse=True):
+        k = re.sub(r"\W+", "", x[2].lower())[:40]
+        if k not in seen:
+            seen.add(k)
+            out.append(x)
+    good = [x for x in out if KNOWN.search(x[1])]
+    return (good or out[:3])[:6]
+
+
+def parse(xml, name, sym, now, label=""):
+    """RSS -> [[time, source, headline, link]]. Without a name every fresh headline comes back."""
     out, seen = [], set()
     for it in ET.fromstring(xml).iter("item"):
-        src = next((x.text or "" for x in it if x.tag.lower().endswith("source")), "").strip()
+        src = next((x.text or "" for x in it if x.tag.lower().endswith("source")), "").strip() or label
         title = re.sub(r"\s+", " ", html.unescape(it.findtext("title") or "")).strip()
         if src and title.endswith(" - " + src):
             title = title[:-len(src) - 3]
@@ -72,13 +95,11 @@ def parse(xml, name, sym, now):
         except (TypeError, ValueError):
             continue
         key = re.sub(r"\W+", "", title.lower())[:60]
-        if not url.startswith("https://") or key in seen or short(title).lower() == short(name).lower() or SPAM.search(title) or SKIP.search(src) or sum(c > "\u024f" and c.isalpha() for c in title) > 5 or now - at > timedelta(days=KEEP_DAYS) or not about(title, name, sym):
+        if not url.startswith("https://") or key in seen or short(title).lower() == short(name).lower() or SPAM.search(title) or SKIP.search(src) or sum(c > "\u024f" and c.isalpha() for c in title) > 5 or now - at > timedelta(days=KEEP_DAYS) or name and not about(title, name, sym):
             continue
         seen.add(key)
         out.append([at.strftime("%Y-%m-%d %H:%M"), src, title[:180], url])
-    out.sort(reverse=True)
-    good = [x for x in out if KNOWN.search(x[1])]
-    return (good or out[:3])[:6]        # small sites only when nobody else wrote about it
+    return best(out) if name else out
 
 
 class Desk:
@@ -88,7 +109,7 @@ class Desk:
         self.dirty, self.lock = set(), threading.Lock()
         self.rest = self.next_filing = 0.0
         self.found = self.tries = 0
-        self.closed = {}
+        self.closed, self.bad, self.seen = {}, {}, set()
         old = read("news.json") or {}
         self.top = old.get("top", {}) if old.get("day") == engine.day else {}
 
@@ -118,13 +139,17 @@ class Desk:
                 ("bing", "https://www.bing.com/news/search?" + urllib.parse.urlencode({"q": ask, "format": "rss", "cc": "in", "setlang": "en-in", "qft": 'interval="8"'})))):
             if time.time() < self.closed.get(label, 0):
                 continue
-            code, raw = E.fetch(url)
             self.tries += 1
+            try:
+                code, raw = E.fetch(url)
+                got = parse(raw, name, s.sym, now) if code == 200 else []
+            except Exception as x:          # one bad reply says nothing about the next
+                code, got = type(x).__name__, []
             if code != 200:
-                self.closed[label] = time.time() + 1200
-                print("news:", label, "answered", code)
-                continue
-            got = parse(raw, name, s.sym, now)
+                self.bad[label] = self.bad.get(label, 0) + 1
+                if code in (403, 429, 503) or self.bad[label] % 5 == 0:
+                    self.closed[label] = time.time() + 600
+                    print("news:", label, "answered", code)
             if got:
                 return got
         if all(time.time() < self.closed.get(x, 0) for x in ("google", "bing")):
@@ -149,9 +174,28 @@ class Desk:
             return 20
         self.found += bool(got)
         with self.lock:
-            self.heads[s.sym] = got
+            self.heads[s.sym] = best(got + self.heads.get(s.sym, []))
             self.dirty.add(s.sym)
         return wait
+
+    # ---- the news sites' feeds
+    def feeds(self):
+        now, fresh = self.e.clock(), []
+        for label, url in FEEDS:
+            try:
+                code, raw = E.fetch(url)
+                if code == 200:
+                    fresh += [x for x in parse(raw, "", "", now, label) if x[3] not in self.seen]
+            except Exception as x:
+                print("news:", label, type(x).__name__)
+        self.seen |= {x[3] for x in fresh}
+        for s in [s for s in self.e.stocks.values() if (s.q.get("turn") or 0) >= 0.5]:
+            hit = [x for x in fresh if about(x[2], s.q.get("n") or s.name or s.sym, s.sym)]
+            if hit:
+                with self.lock:
+                    self.heads[s.sym] = best(hit + self.heads.get(s.sym, []))
+                    self.dirty.add(s.sym)
+        return 180
 
     # ---- company filings
     def filings(self):
@@ -193,6 +237,7 @@ class Desk:
                 time.sleep(pause)
         threading.Thread(target=loop, args=(self.step, 5), daemon=True).start()
         threading.Thread(target=loop, args=(self.filings, 240), daemon=True).start()
+        threading.Thread(target=loop, args=(self.feeds, 180), daemon=True).start()
 
     # ---- what the pages read
     def save(self):
@@ -200,7 +245,7 @@ class Desk:
             todo, self.dirty = self.dirty, set()
             for sym in todo:
                 old = self.read(f"n/{sym}.json") or {}
-                self.write(f"n/{sym}.json", {"t": int(self.asked.get(sym) or old.get("t") or 0), "h": self.heads.get(sym, old.get("h", [])),
+                self.write(f"n/{sym}.json", {"t": int(self.asked.get(sym) or old.get("t") or 0), "h": best(self.heads.get(sym, []) + old.get("h", [])),
                                              "f": self.files.get(sym) or old.get("f", [])}, lock=False)
             floor = (self.e.clock() - timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
             for sym in {a["sym"] for a in self.e.feed}:
