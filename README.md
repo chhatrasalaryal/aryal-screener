@@ -35,4 +35,4 @@ Your copy, your GitHub account, your own keys. Everything stays free.
 4. Open **Settings > Pages**. Under Branch choose `gh-pages` and `/ (root)`, then **Save**.
 5. Your site is at `https://YOUR-NAME.github.io/aryal-screener/`. Prices come from Yahoo.
 
-For Upstox prices, open **Settings > Secrets and variables > Actions > New repository secret** and add two: `UPSTOX_TOKEN` (in your own Upstox: Apps, Analytics, Generate Token) and `LIVE_PASSCODE` (12 characters or more, you type it once on each device). Never send the token to anyone.
+For Upstox prices, open **Settings > Secrets and variables > Actions > New repository secret** and add two: `UPSTOX_TOKEN` (in your own Upstox: Apps, Analytics, Generate Token) and `LIVE_PASSCODE` (12 characters or more, you type it once on each device). Never send the token to anyone. The daily runs use Yahoo; for Upstox, start **Live prices** by hand with source `upstox`.

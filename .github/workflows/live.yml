@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       mode: {description: "day = until the close, once = one look now", type: choice, options: [day, once], default: day}
-      source: {description: "auto = Upstox when its token is saved, yahoo = leave the token out", type: choice, options: [auto, yahoo], default: auto}
+      source: {description: "yahoo = free prices, no account. upstox = use the saved UPSTOX_TOKEN", type: choice, options: [yahoo, upstox], default: yahoo}
 permissions: {contents: write}
 jobs:
   live:
@@ -21,8 +21,8 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install -q cryptography requests
       - run: python live/run.py ${{ inputs.mode || 'day' }}
-        env:                      # optional: both are needed for Upstox prices
-          UPSTOX_TOKEN: ${{ inputs.source != 'yahoo' && secrets.UPSTOX_TOKEN || '' }}
+        env:                      # the token is used only when a run is started with source = upstox
+          UPSTOX_TOKEN: ${{ inputs.source == 'upstox' && secrets.UPSTOX_TOKEN || '' }}
           LIVE_PASSCODE: ${{ secrets.LIVE_PASSCODE }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}     # optional: upper circuits and big moves on Telegram
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
