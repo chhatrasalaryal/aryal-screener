@@ -71,6 +71,8 @@ nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;
 </style>
 <section id="p-live">
 <div class="top"><h1 id="head">Loading the market</h1><button class="btn" id="snd">Turn sound on</button></div>
+<style>#big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 32px}#big h3{margin:10px 0 0}#big h3 b{font-size:26px;margin-right:4px}.bl{max-height:300px;overflow-y:auto}.br{display:flex;justify-content:space-between;gap:10px;padding:7px 4px 7px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.br a{font-weight:700;color:var(--ink);text-decoration:none}.br small{color:var(--mute);font-size:14px}.br .w{display:block}#big summary{cursor:pointer;min-height:40px;padding:9px 0;color:var(--ac);font-weight:600;font-size:14px}@media(max-width:700px){#big{grid-template-columns:minmax(0,1fr)}}</style>
+<div class="card" style="margin-bottom:14px"><div class="sh"><h2>Big moves today</h2><p>Every NSE stock down or up 10% or more. Filters never remove a name here; a note says what to be careful about.</p></div><div id="big"></div></div>
 <div class="card">
 <div class="sh"><h2>Market map</h2><button class="btn" data-f="map">Filters</button><p id="c-map"></p></div>
 <div id="nums"></div>
@@ -129,7 +131,7 @@ const box={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){r
 
 /* ---- filters. Presets set the quality rules, the rest is up to the person */
 const PRE={off:{pmin:"",turn:"",mcmin:"",dead:0,surv:0,sasm:0,t2t:0,band:0,weak:"off"},light:{pmin:20,turn:1,mcmin:"",dead:1,surv:1,sasm:0,t2t:1,band:0,weak:"off"},balanced:{pmin:30,turn:3,mcmin:500,dead:1,surv:1,sasm:0,t2t:1,band:1,weak:"two"},strict:{pmin:30,turn:10,mcmin:3000,dead:1,surv:1,sasm:1,t2t:1,band:1,weak:"one"}};
-const MORE={pmax:"",mcmax:"",cr:"",cmin:"",cmax:"",vx:"",rs:"",near:"",ma:"",sec:""},BASE={p:"balanced",...PRE.balanced,...MORE},PN={off:"Off",light:"Light",balanced:"Balanced",strict:"Strict",own:"My own"},SEC={map:"Market map",alerts:"Alerts today",list:"Stocks right now"};
+const MORE={pmax:"",mcmax:"",cr:"",cmin:"",cmax:"",vx:"",rs:"",near:"",ma:"",sec:""},BASE={p:"balanced",big:1,...PRE.balanced,...MORE},PN={off:"Off",light:"Light",balanced:"Balanced",strict:"Strict",own:"My own"},SEC={map:"Market map",alerts:"Alerts today",list:"Stocks right now"};
 const KT=[["uc","Upper circuit","Hit or touched, and whether any sellers are left."],["lc","Lower circuit","Hit or touched, and whether any buyers are left."],["open","Circuit opens","A locked stock starts trading again."],["queue","Lower circuit sell queue shrinks","Waiting sell orders fall 80% from the day's peak. Needs Upstox prices."],["near","Close to a circuit","Within 1% of it."],["move","Big moves",""],["fast","Fast moves","3% or more within 10 minutes."],["vol","Volume","3 times a normal full day, or a sudden burst."],["gap","Gap open","Opens 3% or more away from yesterday's close."],["high","New highs","52-week, all-time and new-listing highs."],["ema","9 and 21-day average retest","My watchlist only."],["mine","My price alerts",""]];
 const KIND=[["all","All"],["rule","My rules"],["circuit","Circuits"],["move","Big moves"],["fast","Fast moves"],["vol","Volume"],["high","New highs"],["mine","My stocks"]];
 const LIST=[["up","Rising",r=>r.chp>0],["dn","Falling",r=>r.chp<0],["uc","Upper circuit",r=>r.at=="U"],["near","Near upper circuit",r=>r.up&&r.at!="U"&&r.lp>=r.up*.98],["lc","Lower circuit",r=>r.at=="L"],["vol","High volume",r=>r.vx>=2],["mine","My watchlist",r=>W().includes(r.s)]];
@@ -139,15 +141,21 @@ let I={},S={t:0,r:[],f:[]},BY={},local=[],top=0,first=true,kind="all",list="up",
 const save=()=>box.set("aryal_live",U),W=()=>(box.get("aryal_me",{}).watch)||[],setW=w=>box.set("aryal_me",{...box.get("aryal_me",{}),watch:w}),F=s=>U[s]||U.all;
 
 const signs=i=>{if((i.mc||0)>=20000)return[];const o=[];if(i.roe!=null&&i.roe<0)o.push("making losses");if((i.de||0)>2&&!i.fin)o.push("debt "+i.de.toFixed(1)+"x its equity");if(i.sg!=null&&i.sg<-10)o.push("sales down "+n(-i.sg,0)+"%");return o};
-/* why a stock is filtered out: [group, detail], or null when it stays */
-function why(r,f){const i=r.i;if(U.hide.includes(r.s))return["Hidden by you",""];if(W().includes(r.s))return null;
-if(has(f.pmin)&&r.lp<f.pmin)return["Low price","₹"+n(r.lp)];if(has(f.pmax)&&r.lp>f.pmax)return["High price","₹"+n(r.lp)];
+/* the quality rules: penny, illiquid, under surveillance and so on */
+function poor(r,f){const i=r.i;if(has(f.pmin)&&r.lp<f.pmin)return["Low price","₹"+n(r.lp)];
 if(i.turn==null){if(has(f.turn)||f.dead)return["No history","no recent trading data"]}else{if(has(f.turn)&&i.turn<f.turn)return["Illiquid",`trades ₹${n(i.turn)} Cr on a usual day`];if(f.dead&&i.dead>=2)return["Illiquid",i.dead+" of the last 20 days had no trades or a single price"]}
-if(has(f.cr)&&r.cr<f.cr)return["Quiet today",`₹${n(r.cr)} Cr traded today`];
+
 const fl=(i.fl||[]).filter(x=>x=="Short-term ASM"?f.sasm:f.surv);if(fl.length)return["Under surveillance",fl.join(", ")];
 if(f.t2t&&["BE","BZ","ST"].includes(i.series))return["Delivery only",i.series+" series"];if(f.band&&i.band&&i.band<=5)return["Tight circuit",i.band+"% circuit"];
-if(has(f.mcmin)&&i.mc&&i.mc<f.mcmin)return["Too small",`market value ₹${n(i.mc,0)} Cr`];if(has(f.mcmax)&&i.mc&&i.mc>f.mcmax)return["Too big",`market value ₹${n(i.mc,0)} Cr`];
-const w=signs(i);if(f.weak!="off"&&w.length>=(f.weak=="two"?2:1))return["Weak business",w.join(", ")];
+if(has(f.mcmin)&&i.mc&&i.mc<f.mcmin)return["Too small",`market value ₹${n(i.mc,0)} Cr`];
+const w=signs(i);if(f.weak!="off"&&w.length>=(f.weak=="two"?2:1))return["Weak business",w.join(", ")];return null}
+/* a stock that moved 10% or more is never dropped for quality, only labelled, as long as it really trades */
+const BIG=10,trades=r=>r.cr>=1&&r.lp>=10,bigMove=(r,ev)=>(ev||Math.abs(r.chp)>=BIG)&&trades(r);
+const warn=r=>{const p=poor(r,PRE.balanced);return p?p[0]+(p[1]?": "+p[1]:""):""};
+/* why a stock is filtered out: [group, detail], or null when it stays */
+function why(r,f,ev){const i=r.i;if(U.hide.includes(r.s))return["Hidden by you",""];if(W().includes(r.s))return null;
+if(!(f.big!==0&&bigMove(r,ev))){const p=poor(r,f);if(p)return p}
+if(has(f.pmax)&&r.lp>f.pmax)return["High price","₹"+n(r.lp)];if(has(f.cr)&&r.cr<f.cr)return["Quiet today",`₹${n(r.cr)} Cr traded today`];if(has(f.mcmax)&&i.mc&&i.mc>f.mcmax)return["Too big",`market value ₹${n(i.mc,0)} Cr`];
 if(has(f.cmin)&&r.chp<f.cmin||has(f.cmax)&&r.chp>f.cmax)return["Outside your change range",pc(r.chp)];if(has(f.vx)&&r.vx<f.vx)return["Low volume today",r.vx+"x normal"];
 if(has(f.rs)&&!(i.rs>=f.rs))return["Weak strength rating",i.rs==null?"not rated":"rating "+i.rs];if(has(f.near)&&!(i.off>=-f.near))return["Far from its high",i.off==null?"no yearly high":n(-i.off,0)+"% below"];
 if(f.ma&&!((f.ma=="200"||i.x50>0)&&(f.ma=="50"||i.x200>0)))return["Below its average",""];if(f.sec&&i.g!=f.sec)return["Other sectors",i.g||""];return null}
@@ -155,7 +163,7 @@ const keep=f=>S.r.filter(r=>!why(r,f));
 const extra=f=>Object.keys(MORE).filter(k=>has(f[k])).length;
 const label=(s,k)=>{const f=F(s),e=extra(f);return`<b style="color:var(--ink)">${n(k)} of ${n(S.r.length)}</b> stocks · ${PN[f.p]} filter${e?` and ${e} more rule${e>1?"s":""}`:""}${U[s]?" · set for this section only":""}`};
 
-const tvn=s=>"NSE:"+s.replace(/[&-]/g,"_");let nowF=[],nowL=[];
+const tvn=s=>"NSE:"+s.replace(/-/g,"_");let nowF=[],nowL=[],nowB={up:[],dn:[]};   /* TradingView keeps the & in M&M */
 const tvl=s=>`<a class="tv" target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvn(s))}" title="Open in TradingView" aria-label="Open ${esc(s)} in TradingView"><svg viewBox="1 1 18 18" width="20" height="20" aria-hidden="true"><path d="M5.5 3v14M14.5 3v14" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="6.5" width="5" height="7" rx="1" fill="currentColor"/><rect x="12" y="5" width="5" height="8" rx="1" fill="currentColor"/></svg></a>`;
 const own1=s=>snap?`target="_blank" rel="noopener" href="https://chhatrasalaryal.github.io/aryal-screener/#/stock/${encodeURIComponent(s)}"`:`href="../#/stock/${encodeURIComponent(s)}"`,link=s=>`<a ${own1(s)}>${esc(s)}</a>`+tvl(s);
 const hideB=s=>`<button class="x" data-hide="${esc(s)}" aria-label="Hide ${esc(s)}" title="Hide this stock">×</button>`,starB=s=>`<button class="x${W().includes(s)?" on":""}" data-star="${esc(s)}" aria-label="Watchlist ${esc(s)}" title="Watchlist">${W().includes(s)?"★":"☆"}</button>`;
@@ -170,7 +178,7 @@ async function news(){if(snap||Date.now()-newsAt<18e4)return;newsAt=Date.now();t
 
 /* ---- alerts */
 const lvl=a=>{const m=/^(?:Up|Down) (\d+)%/.exec(a.text);return m?+m[1]:99};
-function pass(a){if(a.kind=="mine"||a.kind=="rule")return true;if(U.off.includes(a.kind)||a.kind=="move"&&lvl(a)<U.lvl)return false;if(a.kind=="ema"&&!W().includes(a.s))return false;const r=BY[a.s];return!!r&&!why(r,F("alerts"))}
+function pass(a){if(a.kind=="mine"||a.kind=="rule")return true;if(U.off.includes(a.kind)||a.kind=="move"&&lvl(a)<U.lvl)return false;if(a.kind=="ema"&&!W().includes(a.s))return false;const r=BY[a.s];return!!r&&!why(r,F("alerts"),Math.abs(a.chp)>=BIG||a.kind=="move"&&lvl(a)>=BIG&&lvl(a)<99)}
 const inKind=a=>kind=="all"||(kind=="circuit"?["uc","lc","open","near","queue"].includes(a.kind):kind=="mine"?["mine","ema"].includes(a.kind)||W().includes(a.s):kind=="move"?["move","gap"].includes(a.kind):a.kind==kind);
 const feed=()=>local.concat(HT.day==S.day?HT.l:[],S.f).sort((a,b)=>a.time==b.time?0:a.time<b.time?1:-1);
 function drawFeed(from=1e9){const all=feed().filter(pass),l=all.filter(inKind);$("c-alerts").innerHTML=label("alerts",keep(F("alerts")).length)+` · ${n(all.length)} alerts`;nowF=[...new Set(l.map(a=>a.s))];
@@ -178,7 +186,7 @@ $("feed").innerHTML=l.length?l.slice(0,250).map(a=>`<div class="al${a.id>from?" 
 function drawTable(){const k=keep(F("list")),f=LIST.find(l=>l[0]==list),d=sort||(list=="vol"?["vx",-1]:["chp",["dn","lc"].includes(list)?1:-1]);$("c-list").innerHTML=label("list",k.length);
 $("th").innerHTML=COL.map(c=>`<th class="${["vx","cr"].includes(c[0])?"c5":""}" aria-sort="${d[0]==c[0]?d[1]>0?"ascending":"descending":"none"}"><button data-c="${c[0]}" class="${d[0]==c[0]?"on":""}">${c[1]}${d[0]==c[0]?d[1]>0?" ↑":" ↓":""}</button></th>`).join("")+"<th></th>";
 const r=k.filter(f[2]).sort((a,b)=>d[1]*(a[d[0]]>b[d[0]]?1:a[d[0]]<b[d[0]]?-1:0));nowL=r.map(r=>r.s);
-$("tb").innerHTML=r.slice(0,150).map(r=>`<tr><td>${link(r.s)} ${r.at?`<span class="tag ${r.at=="U"?"up":"dn"}">${r.at=="U"?"UC":"LC"}</span>`:""}</td><td class="${cl(r.chp)}">${pc(r.chp)}</td><td>${n(r.lp)}</td><td class="c5">${n(r.cr,r.cr<10?1:0)}</td><td class="c5">${r.vx?r.vx.toFixed(1)+"x":"–"}</td><td>${starB(r.s)}${hideB(r.s)}</td></tr>`).join("")+(r.length>150?`<tr><td colspan="6" class="none">Showing 150 of ${n(r.length)}</td></tr>`:"")||'<tr><td colspan="6" class="none">No stocks match your filters</td></tr>'}
+$("tb").innerHTML=r.slice(0,150).map(r=>`<tr><td>${link(r.s)} ${r.at?`<span class="tag ${r.at=="U"?"up":"dn"}">${r.at=="U"?"UC":"LC"}</span>`:""}${Math.abs(r.chp)>=BIG&&warn(r)?`<br><small class="mute">${esc(warn(r))}</small>`:""}</td><td class="${cl(r.chp)}">${pc(r.chp)}</td><td>${n(r.lp)}</td><td class="c5">${n(r.cr,r.cr<10?1:0)}</td><td class="c5">${r.vx?r.vx.toFixed(1)+"x":"–"}</td><td>${starB(r.s)}${hideB(r.s)}</td></tr>`).join("")+(r.length>150?`<tr><td colspan="6" class="none">Showing 150 of ${n(r.length)}</td></tr>`:"")||'<tr><td colspan="6" class="none">No stocks match your filters</td></tr>'}
 $("th").onclick=e=>{const b=e.target.closest("button");if(!b)return;const c=b.dataset.c;sort=sort&&sort[0]==c?[c,-sort[1]]:[c,c=="s"?1:-1];drawTable()};
 const chipK=()=>chips("kinds",KIND,kind,k=>{kind=k;chipK();drawFeed()}),chipL=()=>chips("lists",LIST,list,k=>{list=k;sort=null;chipL();drawTable()});
 
@@ -202,31 +210,38 @@ $("map").onpointerleave=()=>{if(!pin)show("")};
 $("map").onclick=e=>{const s=near(e);show(pin&&s==pick?"":s,true)};
 document.addEventListener("pointerdown",e=>{if(pin&&!e.target.closest("#mw"))show("")});document.addEventListener("keydown",e=>{if(e.key=="Escape"&&pick)show("")});
 const ro=new ResizeObserver(drawMap);ro.observe($("map"));
+/* ---- big moves: every stock, whatever the filters say. Only the ones hidden by hand stay out */
+let thinOpen={};
+function drawBig(){const l=S.r.filter(r=>Math.abs(r.chp)>=BIG&&!U.hide.includes(r.s)).sort((a,b)=>Math.abs(b.chp)-Math.abs(a.chp));
+$("big").innerHTML=[["dn","Down 10% or more",r=>r.chp<0],["up","Up 10% or more",r=>r.chp>0]].map(([k,t,f])=>{const a=l.filter(f),m=a.filter(trades),x=a.filter(r=>!trades(r));nowB[k]=m.map(r=>r.s);
+return`<div><h3><b class="${k}">${n(m.length)}</b> ${t}</h3><div class="tvr"><button class="tvb" data-tvc="big${k}">Copy for TradingView</button><button class="tvb" data-tvf="big${k}">TradingView file</button></div><div class="bl">${m.map(r=>`<div class="br"><div>${link(r.s)}${r.at?` <span class="tag ${r.at=="U"?"up":"dn"}">${r.at=="U"?"UC":"LC"}</span>`:""} <small>₹${n(r.lp)} · ₹${n(r.cr,r.cr<10?1:0)} Cr</small>${warn(r)?`<small class="w">${esc(warn(r))}</small>`:""}</div><b class="${k}">${pc(r.chp)}</b></div>`).join("")||'<p class="mute">None right now</p>'}</div>`+
+(x.length?`<details data-thin="${k}"${thinOpen[k]?" open":""}><summary>${n(x.length)} more that barely trade</summary><p class="mute sm">Under ₹1 Cr traded today or priced under ₹10. Not included in the copy.</p><div class="bl">${x.map(r=>`<div class="br"><div>${link(r.s)} <small>₹${n(r.lp)} · ₹${n(r.cr,2)} Cr</small></div><b class="${k}">${pc(r.chp)}</b></div>`).join("")}</div></details>`:"")+"</div>"}).join("");
+for(const d of $("big").querySelectorAll("details"))d.ontoggle=()=>thinOpen[d.dataset.thin]=d.open}
 function drawTop(){M=keep(F("map"));const c=f=>M.filter(f).length;$("c-map").innerHTML=label("map",M.length);
 $("head").textContent=`${n(c(r=>r.chp>0))} stocks up, ${n(c(r=>r.chp<0))} down`;
 $("nums").innerHTML=[["uc",c(r=>r.at=="U"),"at upper circuit","up"],["up",c(r=>r.chp>=10),"up 10% or more","up"],["dn",c(r=>r.chp<=-7),"down 7% or more","dn"],["lc",c(r=>r.at=="L"),"at lower circuit","dn"]].map(x=>`<button data-k="${x[0]}"><b class="${x[3]}">${n(x[1])}</b>${x[2]}</button>`).join("");drawMap()}
 $("nums").onclick=e=>{const b=e.target.closest("button");if(b){list=b.dataset.k;sort=null;chipL();drawTable()}};
-function drawAll(from){if(!S.r.length)return;drawTop();drawFeed(from);drawTable();for(const b of document.querySelectorAll("[data-f]"))b.classList.toggle("on",!!U[b.dataset.f])}
+function drawAll(from){if(!S.r.length)return;const st=[...document.querySelectorAll("#big .bl")].map(x=>x.scrollTop);drawBig();[...document.querySelectorAll("#big .bl")].forEach((x,i)=>x.scrollTop=st[i]||0);drawTop();drawFeed(from);drawTable();for(const b of document.querySelectorAll("[data-f]"))b.classList.toggle("on",!!U[b.dataset.f])}
 
 /* ---- hide, star, undo */
 let tt;const toast=(t,undo)=>{$("toast").innerHTML=`<span>${esc(t)}</span>${undo?"<button>Undo</button>":""}`;$("toast").hidden=false;if(undo)$("toast").querySelector("button").onclick=()=>{undo();$("toast").hidden=true};clearTimeout(tt);tt=setTimeout(()=>$("toast").hidden=true,5000)};
 $("p-live").addEventListener("click",e=>{const b=e.target.closest("[data-hide],[data-star]");if(!b)return;const h=b.dataset.hide,s=b.dataset.star;if(h){U.hide.push(h);save();drawAll();toast(h+" is hidden",()=>{U.hide=U.hide.filter(x=>x!=h);save();drawAll()})}else{const w=W();setW(w.includes(s)?w.filter(x=>x!=s):w.concat(s));drawAll()}});
 
 /* a list for a TradingView watchlist: paste it, or import the file. TradingView takes 1,000 at most */
-document.addEventListener("click",async e=>{const b=e.target.closest("[data-tvc],[data-tvf]");if(!b)return;const f=b.dataset.tvf,k=f||b.dataset.tvc,a=k=="alerts"?nowF:k=="list"?nowL:W(),l=a.slice(0,1000),t=l.map(tvn).join(",");
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-tvc],[data-tvf]");if(!b)return;const f=b.dataset.tvf,k=f||b.dataset.tvc,a=k=="alerts"?nowF:k=="list"?nowL:k=="bigup"?nowB.up:k=="bigdn"?nowB.dn:W(),l=a.slice(0,1000),t=l.map(tvn).join(",");
 if(!l.length)return toast("There are no stocks here to send");const m=l.length+(l.length==1?" stock":" stocks")+(a.length>1000?" (the first 1,000)":"");
-if(f){const x=document.createElement("a"),nm=k=="alerts"?"alerts "+KIND.find(q=>q[0]==kind)[1]:k=="list"?LIST.find(q=>q[0]==list)[1]:"watchlist";x.href=URL.createObjectURL(new Blob([t],{type:"text/plain"}));x.download=`Aryal ${nm} ${S.day||day()}.txt`;x.click();toast(m+" saved. In TradingView: watchlist name, then Import list")}
+if(f){const x=document.createElement("a"),nm=k=="alerts"?"alerts "+KIND.find(q=>q[0]==kind)[1]:k=="list"?LIST.find(q=>q[0]==list)[1]:k=="bigup"?"up 10 percent":k=="bigdn"?"down 10 percent":"watchlist";x.href=URL.createObjectURL(new Blob([t],{type:"text/plain"}));x.download=`Aryal ${nm} ${S.day||day()}.txt`;x.click();toast(m+" saved. In TradingView: watchlist name, then Import list")}
 else{try{await navigator.clipboard.writeText(t)}catch(x){const q=document.createElement("textarea");q.value=t;document.body.append(q);q.select();document.execCommand("copy");q.remove()}toast(m+" copied. Paste in TradingView's Add symbol box")}});
 
 /* ---- the filter window */
 const N=(k,t,ph="any")=>`<label class="fl"><span>${t}</span><input id="x-${k}" data-k="${k}" inputmode="decimal" placeholder="${ph}" value="${esc(D[k])}"></label>`,NN=(a,b,t)=>`<div class="fl"><span>${t}</span><div class="mm"><input id="x-${a}" data-k="${a}" aria-label="${t}, from" inputmode="decimal" placeholder="from" value="${esc(D[a])}"><input id="x-${b}" data-k="${b}" aria-label="${t}, to" inputmode="decimal" placeholder="to" value="${esc(D[b])}"></div></div>`,
 C=(k,t,h)=>`<div class="r"><input type="checkbox" id="x-${k}" data-k="${k}" ${D[k]?"checked":""}><label for="x-${k}">${t}<small>${h}</small></label></div>`,O=(k,t,o)=>`<label class="fl"><span>${t}</span><select id="x-${k}" data-k="${k}">${o.map(x=>`<option value="${esc(x[0])}" ${x[0]==D[k]?"selected":""}>${esc(x[1])}</option>`).join("")}</select></label>`;
 const seg=(id,l,cur)=>`<div class="seg" id="${id}" role="group">${l.map(x=>`<button type="button" data-v="${x[0]}" aria-pressed="${x[0]==cur}" class="${x[0]==cur?"on":""}">${x[1]}</button>`).join("")}</div>`;
-function openF(s){DS=s;scope=U[s]?"one":"all";D={...F(s)};$("d-t").textContent="Filters: "+SEC[s];drawD();$("dlg").showModal();$("d-b").scrollTop=0}
+function openF(s){DS=s;scope=U[s]?"one":"all";D={big:1,...F(s)};$("d-t").textContent="Filters: "+SEC[s];drawD();$("dlg").showModal();$("d-b").scrollTop=0}
 function drawD(){const g=[...new Set(S.r.map(r=>r.i.g).filter(Boolean))].sort();
 $("d-b").innerHTML=seg("d-scope",[["all","Use in all three sections"],["one","Only in "+SEC[DS]]],scope)+`<h3>Remove poor stocks</h3>`+seg("d-pre",["off","light","balanced","strict"].map(p=>[p,PN[p]]),D.p)+
 `<div class="g">${NN("pmin","pmax","Price, ₹ (from 30 removes penny stocks)")}${N("turn","Usual day's trading, at least ₹ Cr")}${NN("mcmin","mcmax","Market value, ₹ Cr")}${O("weak","Weak businesses",[["off","Keep"],["two","Remove with 2 warning signs"],["one","Remove with 1 warning sign"]])}</div>
-<div class="g" style="gap:0 20px;margin-top:8px">${C("dead","Remove stocks that barely trade","2 or more of the last 20 days with no trades or one price")}${C("surv","Remove stocks under surveillance","ESM, GSM, long-term ASM, insolvency, high pledge")}${C("t2t","Remove delivery-only stocks","BE and BZ series, no same-day selling")}${C("band","Remove 2% and 5% circuits","Easy to get locked in")}${C("sasm","Remove short-term ASM","Often strong movers, so Balanced keeps them")}</div>
+<div class="g" style="gap:0 20px;margin-top:8px">${C("dead","Remove stocks that barely trade","2 or more of the last 20 days with no trades or one price")}${C("surv","Remove stocks under surveillance","ESM, GSM, long-term ASM, insolvency, high pledge")}${C("t2t","Remove delivery-only stocks","BE and BZ series, no same-day selling")}${C("band","Remove 2% and 5% circuits","Easy to get locked in")}${C("sasm","Remove short-term ASM","Often strong movers, so Balanced keeps them")}${C("big","Always show moves of 10% or more","Up or down, even if a rule above would remove the stock. Needs a price of ₹10 and ₹1 Cr traded today")}</div>
 <p class="mute sm">Warning signs: making losses, debt over 2x equity, sales down 10%. Never used on companies above ₹20,000 Cr.</p>
 <h3>Today</h3><div class="g">${NN("cmin","cmax","Change today, %")}${N("cr","Traded today, at least ₹ Cr")}${N("vx","Volume today, at least x normal")}</div>
 <h3>Strength</h3><div class="g">${N("rs","Relative strength, at least (1 to 99)")}${N("near","Within this % of its yearly high")}${O("ma","Trend",[["","Any"],["50","Above its 50-day average"],["200","Above its 200-day average"],["both","Above both"]])}${O("sec","Sector",[["","All sectors"],...g.map(x=>[x,x])])}</div>`;count()}
@@ -253,7 +268,7 @@ const RF={c:"Change today",f:"Move in the last 10 minutes",g:"Opening gap",v:"Vo
 RH={c:"%. Use a minus for falls, like −5 with “or less”",f:"%",g:"%, against yesterday's close",v:"times its 20-day average",t:"₹ crore so far today",u:"₹ crore",p:"₹",m:"₹ crore",r:"1 to 99, 90 means stronger than 90% of stocks",h:"%. “3 or less” means close to its high",d:"%. “1 or less” means holding near the top"},
 RB={a:"above its 50-day average",b:"above its 200-day average",U:"at its upper circuit",q:"no penny, illiquid or weak stocks"},
 RX=[["Strong and busy","c>5;v>2;q"],["Near its yearly high","h<3;c>2;v>1.5;a;q"],["Sudden jump","f>2;t>5;q"],["Gap up and holding","g>3;d<1;q"],["Falling hard","c<-5;q"]];
-const RQ={...MORE,...PRE.balanced},rShow=(k,v)=>["t","u","m"].includes(k)?`₹${v} Cr`:k=="p"?"₹"+v:k=="r"?v:v+(k=="v"?"x normal":"%");
+const RQ={big:0,...MORE,...PRE.balanced},rShow=(k,v)=>["t","u","m"].includes(k)?`₹${v} Cr`:k=="p"?"₹"+v:k=="r"?v:v+(k=="v"?"x normal":"%");
 const rId=t=>{let h=2166136261;for(const b of new TextEncoder().encode(t))h=Math.imul(h^b,16777619)>>>0;return h.toString(16).padStart(8,"0")};
 function rParse(t){const r={cs:[],fl:[],s:[],n:""};for(const p of t.split(";")){const m=/^([a-z])([<>])(-?[\d.]+)$/.exec(p);if(m&&RF[m[1]])r.cs.push([m[1],m[2],+m[3]]);else if(RB[p])r.fl.push(p);else if(p.startsWith("s="))r.s=p.slice(2).split("+").filter(Boolean);else if(p.startsWith("n="))r.n=p.slice(2)}return r}
 const rText=r=>[...r.cs.map(c=>c[0]+c[1]+c[2]),..."abUq".split("").filter(f=>r.fl.includes(f)),...(r.s.length?["s="+r.s.join("+")]:[]),...(r.n?["n="+r.n]:[])].join(";");
