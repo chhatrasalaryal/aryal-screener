@@ -116,8 +116,10 @@ class Desk:
         self.closed, self.bad, self.seen = {}, {}, set()
         firsts = [(short(s.q.get("n") or "").lower().split() or [""])[0] for s in engine.stocks.values()]
         SHARED.update(w for w, n in Counter(firsts).items() if n > 1)
+        by = self.names()
+        self.top = {k: r for k, r in old.get("top", {}).items() if old.get("day") == engine.day and k in by
+                    and (r[4] or about(r[2], by[k].q.get("n") or by[k].name or k, k))}
         old = read("news.json") or {}
-        self.top = old.get("top", {}) if old.get("day") == engine.day else {}
 
     # ---- headlines
     def names(self):
