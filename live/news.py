@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from collections import Counter
 import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 from datetime import datetime, timedelta
@@ -48,6 +49,9 @@ def short(name):
     return re.sub(r"\s+", " ", GENERIC.sub(" ", name or "")).strip(" .,&-")
 
 
+SHARED = set()     # first words that several companies use, such as Hindustan or Adani: never enough on their own
+
+
 def about(title, name, sym):
     """Is this headline really about this company? Search engines are generous."""
     t, n = title.lower(), short(name).lower()
@@ -61,7 +65,7 @@ def about(title, name, sym):
         return True
     if len(sym) >= 3 and re.search(rf"\b{re.escape(sym)}\b", title):
         return True
-    return len(words[0]) >= 6 and words[0] not in COMMON and re.search(rf"\b{re.escape(words[0])}\b", t) is not None
+    return len(words[0]) >= 6 and words[0] not in COMMON and words[0] not in SHARED and re.search(rf"\b{re.escape(words[0])}\b", t) is not None
 
 
 def best(rows):
@@ -110,6 +114,8 @@ class Desk:
         self.rest = self.next_filing = 0.0
         self.found = self.tries = 0
         self.closed, self.bad, self.seen = {}, {}, set()
+        firsts = [(short(s.q.get("n") or "").lower().split() or [""])[0] for s in engine.stocks.values()]
+        SHARED.update(w for w, n in Counter(firsts).items() if n > 1)
         old = read("news.json") or {}
         self.top = old.get("top", {}) if old.get("day") == engine.day else {}
 
@@ -245,6 +251,8 @@ class Desk:
             todo, self.dirty = self.dirty, set()
             for sym in todo:
                 old = self.read(f"n/{sym}.json") or {}
+                s = self.names().get(sym)
+                old["h"] = [x for x in old.get("h", []) if s and about(x[2], s.q.get("n") or s.name or sym, sym)]
                 self.write(f"n/{sym}.json", {"t": int(self.asked.get(sym) or old.get("t") or 0), "h": best(self.heads.get(sym, []) + old.get("h", [])),
                                              "f": self.files.get(sym) or old.get("f", [])}, lock=False)
             floor = (self.e.clock() - timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
