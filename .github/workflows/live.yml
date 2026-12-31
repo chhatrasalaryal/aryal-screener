@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -q cryptography
+      - run: pip install -q cryptography requests
       - run: python live/run.py ${{ inputs.mode || 'day' }}
         env:                      # optional: both are needed for Upstox prices
           UPSTOX_TOKEN: ${{ inputs.source != 'yahoo' && secrets.UPSTOX_TOKEN || '' }}

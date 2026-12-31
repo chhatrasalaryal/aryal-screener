@@ -9,6 +9,7 @@ Everything goes to the `live` branch as a single commit, so the repo does not gr
   now.json               the newest of them
   info.json              what the filters need to know about each stock, once a day
   rules.json             your own alert rules, see rules.py
+  news.json, n/          headlines and filings, see news.py
   today.json             today's alerts so far, so the next run carries on
 
 Prices come from Yahoo. With the secrets UPSTOX_TOKEN and LIVE_PASSCODE they come from Upstox, and every file except
@@ -26,6 +27,7 @@ import threading
 import time
 
 import engine as E
+import news as NW
 import rules as R
 
 WORK, STATE = "/tmp/live", "/tmp/live_state"
@@ -166,7 +168,7 @@ def info(e):
             "r": {s.sym: [s.series, s.band] + [s.q.get(k) for k in keys] for s in e.stocks.values()}}
 
 
-def publish(e, b, first):
+def publish(e, b, first, desk=None):
     p = picture(e)
     if not p["r"]:
         return True
@@ -176,6 +178,11 @@ def publish(e, b, first):
         write("info.json", info(e), lock=False)
     e.save_day()
     write("today.json", e.store.load("today.json", {}))
+    if desk:
+        try:
+            desk.save()
+        except Exception as x:              # news must never hold prices back
+            print("news:", type(x).__name__, x)
     tidy()
     return b.push()
 
@@ -269,13 +276,20 @@ def main(mode):
                 e.ath_step()
                 time.sleep(0.5)
         print(len(e.feed), "alerts,", sum(s.live for s in e.stocks.values()), "stocks with a price today. From", e.source.label, "|", e.problem, e.notice)
-        publish(e, b, True)
+        desk = NW.Desk(e, write, read)
+        desk.filings()
+        for _ in range(12):
+            time.sleep(min(desk.step(), 3))
+        print("news:", desk.found, "of", len(desk.asked), "stocks with headlines,", len(desk.files), "with filings")
+        publish(e, b, True, desk)
         return
     for fn, wait in ((e.tick, 0.25), (e.ath_step, 1.5)):
         threading.Thread(target=e.loop, args=(fn, wait), daemon=True).start()
     if tg:
         threading.Thread(target=e.loop, args=(e.tg_flush, 5), daemon=True).start()
     bot = my_bot() if tg else None
+    desk = NW.Desk(e, write, read)
+    desk.run()
     first = True
     while minute() < END and time.time() - began < MAX_RUN:
         time.sleep(60 - time.time() % 60 + 1)
@@ -297,13 +311,13 @@ def main(mode):
                     R.ring(e, bot.book, e.tg_send)
                 except Exception as x:
                     print("rules:", type(x).__name__)
-            if not publish(e, b, first):
+            if not publish(e, b, first, desk):
                 print("A newer run has taken over.")
                 return
             if bot and b.ok:
                 bot.stored()
             if first or minute() % 15 == 0:
-                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "|", e.source.label, "|", e.problem, e.notice, e.tg_error)
+                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "|", e.source.label, "|", e.problem, e.notice, e.tg_error, "| news", desk.found, "of", len(desk.asked), "filings", len(desk.files))
             first = False
 
 

@@ -58,6 +58,7 @@ nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;
 .x{border:0;background:none;color:var(--mute);width:32px;height:32px;border-radius:6px;cursor:pointer;font-size:18px;line-height:1;padding:0}.x:hover{background:var(--soft);color:var(--ink)}.x.on{color:#D9940F}
 .tvr{display:flex;flex-wrap:wrap;gap:0 16px}.tvb{border:0;background:none;color:var(--ac);font-weight:600;font-size:14px;min-height:40px;padding:4px 0;cursor:pointer}.tvb:hover{text-decoration:underline}
 .tv,.al a.tv{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:-6px 0;vertical-align:middle;color:var(--mute)}.tv:hover,.al a.tv:hover{color:var(--ac)}
+.al .nw{grid-column:2/-1;font-weight:400;font-size:14px;line-height:1.4;color:var(--mute)}.al .nw b{color:var(--ac)}.al .nw:hover{text-decoration:underline}
 .al.new{animation:in 2.5s}@keyframes in{from{background:var(--acbg)}}
 .tw{overflow:auto;max-height:640px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:6px 7px;border-top:1px solid var(--line);white-space:nowrap}th{position:sticky;top:0;background:var(--card);border:0;z-index:1}th button{border:0;background:none;padding:8px 0;font-size:14px;color:var(--mute);font-weight:600;cursor:pointer}th button.on{color:var(--ac)}th:first-child,td:first-child{text-align:left}td a{font-weight:700;color:var(--ink);text-decoration:none}td:last-child{padding:0;width:64px}
 .tag{border-radius:5px;padding:1px 7px;font-size:13px;font-weight:600}.tag.up{background:var(--upbg)}.tag.dn{background:var(--dnbg)}
@@ -158,13 +159,19 @@ const hideB=s=>`<button class="x" data-hide="${esc(s)}" aria-label="Hide ${esc(s
 const say=(i,t,ok)=>{$(i).textContent=t;$(i).className="sm "+(ok?"up":"dn")};
 const chips=(el,l,cur,fn)=>{$(el).innerHTML=l.map(k=>`<button data-k="${k[0]}" aria-pressed="${k[0]==cur}" class="${k[0]==cur?"on":""}">${k[1]}</button>`).join("");$(el).onclick=e=>{const b=e.target.closest("button");if(b)fn(b.dataset.k)}};
 
+/* ---- news: the newest line for each stock with an alert, from news.json */
+let NEWS={},newsAt=0;
+const ago=t=>{const m=Math.round((Date.now()-Date.parse(t.replace(" ","T")+"+05:30"))/6e4);return m<60?Math.max(1,m)+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago"};
+const newsL=s=>{const w=NEWS[s];return w&&/^https:/.test(w[3])?`<a class="nw" target="_blank" rel="noopener" href="${esc(w[3])}"><b>${w[4]?"Filing":"News"}</b> ${esc(w[2])} <small>${esc(w[1])}, ${ago(w[0])}</small></a>`:""};
+async function news(){if(snap||Date.now()-newsAt<18e4)return;newsAt=Date.now();try{const j=await load(REPO+"news.json?m="+Math.floor(Date.now()/18e4));if(j.day==S.day){NEWS=j.top||{};if(S.r.length)drawFeed()}}catch(e){}}
+
 /* ---- alerts */
 const lvl=a=>{const m=/^(?:Up|Down) (\d+)%/.exec(a.text);return m?+m[1]:99};
 function pass(a){if(a.kind=="mine"||a.kind=="rule")return true;if(U.off.includes(a.kind)||a.kind=="move"&&lvl(a)<U.lvl)return false;if(a.kind=="ema"&&!W().includes(a.s))return false;const r=BY[a.s];return!!r&&!why(r,F("alerts"))}
 const inKind=a=>kind=="all"||(kind=="circuit"?["uc","lc","open","near","queue"].includes(a.kind):kind=="mine"?["mine","ema"].includes(a.kind)||W().includes(a.s):kind=="move"?["move","gap"].includes(a.kind):a.kind==kind);
 const feed=()=>local.concat(HT.day==S.day?HT.l:[],S.f).sort((a,b)=>a.time==b.time?0:a.time<b.time?1:-1);
 function drawFeed(from=1e9){const all=feed().filter(pass),l=all.filter(inKind);$("c-alerts").innerHTML=label("alerts",keep(F("alerts")).length)+` · ${n(all.length)} alerts`;nowF=[...new Set(l.map(a=>a.s))];
-$("feed").innerHTML=l.length?l.slice(0,250).map(a=>`<div class="al${a.id>from?" new":""}"><time>${a.time}</time><div>${link(a.s)} <small>₹${n(a.lp)}</small></div><b class="pc ${cl(a.chp)}">${pc(a.chp)}</b>${a.kind=="mine"||a.kind=="rule"?"<i></i>":hideB(a.s)}<span class="${a.tone?"up":"dn"}">${esc(a.text)}${a.late?" <small>· earlier</small>":""}</span></div>`).join("")+(l.length>250?`<div class="none">Showing the newest 250 of ${n(l.length)}</div>`:""):'<div class="none">No alerts match your filters.</div>'}
+$("feed").innerHTML=l.length?l.slice(0,250).map(a=>`<div class="al${a.id>from?" new":""}"><time>${a.time}</time><div>${link(a.s)} <small>₹${n(a.lp)}</small></div><b class="pc ${cl(a.chp)}">${pc(a.chp)}</b>${a.kind=="mine"||a.kind=="rule"?"<i></i>":hideB(a.s)}<span class="${a.tone?"up":"dn"}">${esc(a.text)}${a.late?" <small>· earlier</small>":""}</span>${newsL(a.s)}</div>`).join("")+(l.length>250?`<div class="none">Showing the newest 250 of ${n(l.length)}</div>`:""):'<div class="none">No alerts match your filters.</div>'}
 function drawTable(){const k=keep(F("list")),f=LIST.find(l=>l[0]==list),d=sort||(list=="vol"?["vx",-1]:["chp",["dn","lc"].includes(list)?1:-1]);$("c-list").innerHTML=label("list",k.length);
 $("th").innerHTML=COL.map(c=>`<th class="${["vx","cr"].includes(c[0])?"c5":""}" aria-sort="${d[0]==c[0]?d[1]>0?"ascending":"descending":"none"}"><button data-c="${c[0]}" class="${d[0]==c[0]?"on":""}">${c[1]}${d[0]==c[0]?d[1]>0?" ↑":" ↓":""}</button></th>`).join("")+"<th></th>";
 const r=k.filter(f[2]).sort((a,b)=>d[1]*(a[d[0]]>b[d[0]]?1:a[d[0]]<b[d[0]]?-1:0));nowL=r.map(r=>r.s);
@@ -304,7 +311,7 @@ async function take(j,base){if(j.t<=S.t)return;if(S.day&&j.day!=S.day){top=0;loc
 S={...j,r:rows(j.k,j.r),f:rows(j.fk,j.f)};BY={};for(const r of S.r){r.i=I[r.s]||{};BY[r.s]=r}const from=top;top=S.f.length?S.f[S.f.length-1].id:0;
 for(const a of U.mine.slice()){const r=BY[a.s];if(r&&(a.up?r.lp>=a.p:r.lp<=a.p)){U.mine=U.mine.filter(x=>x!=a);save();const h={id:1e8+Date.now()%1e8,time:S.clock,kind:"mine",tone:a.up,s:a.s,text:`Your alert: ${a.up?"above":"below"} ₹${n(a.p)}`,lp:r.lp,chp:r.chp};local.push(h);beep(a.up);popup(a.s+" "+pc(r.chp),h.text)}}
 runRules();const ring=S.f.filter(a=>a.id>from&&!a.late&&pass(a));if(!first&&ring.length){beep(ring[ring.length-1].tone);popup(ring.length>1?ring.length+" new alerts":ring[0].s+" "+pc(ring[0].chp),ring.slice(0,4).map(a=>(ring.length>1?a.s+": ":"")+a.text).join("\n"))}
-drawAll(first?1e9:from);first=false;if(!$("p-types").hidden)drawRules()}
+drawAll(first?1e9:from);first=false;news();if(!$("p-types").hidden)drawRules()}
 function status(){const old=Math.round(Date.now()/1e3-S.t),live=openNow()&&S.day==day(),d=S.day?new Date(S.day+"T00:00Z").toLocaleDateString("en-IN",{day:"numeric",month:"short",timeZone:"UTC"}):"";
 $("stat").textContent=!S.t?"Loading prices":live&&!snap&&old<600?`Live · ${S.src||"Yahoo"} · updated ${S.clock}`:`Prices from ${d}, ${S.clock}`;
 let h="";if(snap)h='<div class="note">This is a saved picture of the market. The live page is at <a target="_blank" rel="noopener" href="https://chhatrasalaryal.github.io/aryal-screener/live/">chhatrasalaryal.github.io/aryal-screener/live</a></div>';else if(openNow()&&S.t&&(S.day!=day()||old>600))h=`<div class="note">The market is open, but no new prices have come for a while. GitHub sometimes starts the price reader late, and it stays off on holidays. This page keeps checking.</div>`;else if(S.t&&!openNow())h=`<div class="note">The market is closed. These are the prices from ${d}, ${S.clock}.</div>`;else if(S.src!="Upstox"&&S.lag>240&&openNow()&&mins()<930)h=`<div class="note">Yahoo's prices are running about ${Math.round(S.lag/60)} minutes late right now.</div>`;
