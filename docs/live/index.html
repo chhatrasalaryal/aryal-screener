@@ -49,7 +49,10 @@ nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;
 #map{display:block;width:100%;height:250px;touch-action:pan-y}
 #nums{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
 #nums button{border:0;background:none;text-align:left;padding:4px 0;cursor:pointer}#nums b{display:block;font-size:42px;font-weight:800;line-height:1;font-stretch:85%;font-variant-numeric:tabular-nums}
-#tip{min-height:24px;font-size:14px;color:var(--mute)}
+#tip{font-size:14px;color:var(--mute)}
+#mw{position:relative}#ring{position:absolute;width:15px;height:15px;margin:-7.5px 0 0 -7.5px;border:2px solid var(--ink);border-radius:50%;pointer-events:none}
+#pop{position:absolute;z-index:5;width:max-content;max-width:min(320px,100%);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 13px;box-shadow:0 8px 26px rgb(0 0 0/.2);font-size:14px;line-height:1.4;pointer-events:none}#pop.pin{pointer-events:auto}
+#pop h3{display:flex;justify-content:space-between;gap:18px}#pop p{margin:2px 0 0;color:var(--mute)}#pop .go{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#pop .btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink);padding:6px 12px}#pop .btn.p{color:var(--card)}#pop .nw{display:block;margin-top:6px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}#pop .nw b{color:var(--ac)}
 .two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:14px;margin-top:14px;align-items:start}
 .chips{display:flex;gap:6px;overflow-x:auto;margin:10px 0;padding-bottom:2px;scrollbar-width:thin}.chips button{flex:none;border:1px solid var(--line);background:none;border-radius:8px;min-height:44px;padding:6px 12px;font-weight:600;cursor:pointer}.chips .on{background:var(--ac);border-color:var(--ac);color:var(--card)}
 #feed{max-height:640px;overflow-y:auto}
@@ -71,8 +74,8 @@ nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;
 <div class="card">
 <div class="sh"><h2>Market map</h2><button class="btn" data-f="map">Filters</button><p id="c-map"></p></div>
 <div id="nums"></div>
-<canvas id="map" role="img" aria-label="Every stock placed by its change today"></canvas>
-<div id="tip">Each dot is a stock, placed by its change today. Touch one to see it.</div>
+<div id="mw"><canvas id="map" role="img" aria-label="Every stock placed by its change today"></canvas><div id="ring" hidden></div><div id="pop" hidden></div></div>
+<div id="tip">Each dot is a stock, placed by its change today. Point at one to see its name. Click or tap it to open its chart.</div>
 </div>
 <div class="two">
 <div class="card"><div class="sh"><h2>Alerts today</h2><button class="btn" data-f="alerts">Filters</button><p id="c-alerts"></p></div><div class="chips" id="kinds"></div><div class="tvr"><button class="tvb" data-tvc="alerts">Copy for TradingView</button><button class="tvb" data-tvf="alerts">TradingView file</button></div><div id="feed"></div></div>
@@ -154,7 +157,7 @@ const label=(s,k)=>{const f=F(s),e=extra(f);return`<b style="color:var(--ink)">$
 
 const tvn=s=>"NSE:"+s.replace(/[&-]/g,"_");let nowF=[],nowL=[];
 const tvl=s=>`<a class="tv" target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvn(s))}" title="Open in TradingView" aria-label="Open ${esc(s)} in TradingView"><svg viewBox="1 1 18 18" width="20" height="20" aria-hidden="true"><path d="M5.5 3v14M14.5 3v14" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="6.5" width="5" height="7" rx="1" fill="currentColor"/><rect x="12" y="5" width="5" height="8" rx="1" fill="currentColor"/></svg></a>`;
-const link=s=>(snap?`<a target="_blank" rel="noopener" href="https://chhatrasalaryal.github.io/aryal-screener/#/stock/${encodeURIComponent(s)}">${esc(s)}</a>`:`<a href="../#/stock/${encodeURIComponent(s)}">${esc(s)}</a>`)+tvl(s);
+const own1=s=>snap?`target="_blank" rel="noopener" href="https://chhatrasalaryal.github.io/aryal-screener/#/stock/${encodeURIComponent(s)}"`:`href="../#/stock/${encodeURIComponent(s)}"`,link=s=>`<a ${own1(s)}>${esc(s)}</a>`+tvl(s);
 const hideB=s=>`<button class="x" data-hide="${esc(s)}" aria-label="Hide ${esc(s)}" title="Hide this stock">×</button>`,starB=s=>`<button class="x${W().includes(s)?" on":""}" data-star="${esc(s)}" aria-label="Watchlist ${esc(s)}" title="Watchlist">${W().includes(s)?"★":"☆"}</button>`;
 const say=(i,t,ok)=>{$(i).textContent=t;$(i).className="sm "+(ok?"up":"dn")};
 const chips=(el,l,cur,fn)=>{$(el).innerHTML=l.map(k=>`<button data-k="${k[0]}" aria-pressed="${k[0]==cur}" class="${k[0]==cur?"on":""}">${k[1]}</button>`).join("");$(el).onclick=e=>{const b=e.target.closest("button");if(b)fn(b.dataset.k)}};
@@ -185,8 +188,19 @@ function drawMap(){const c=$("map"),w=c.clientWidth,h=c.clientHeight;if(!w)retur
 x.scale(k,k);const col={u:probe("--up"),d:probe("--dn"),m:probe("--mute"),l:probe("--line")},X=p=>14+(Math.max(-21,Math.min(21,p))+21)/42*(w-28),base=h-26;
 x.font="13px Archivo,sans-serif";x.textAlign="center";for(const p of[-20,-10,-5,0,5,10,20]){x.fillStyle=col.l;x.fillRect(X(p),8,1,base-8);x.fillStyle=col.m;x.fillText(p?pc(p).replace(".0",""):"0",X(p),h-7)}
 const G=w<600?4:5,bins={};for(const r of M){const b=Math.round(X(r.chp)/G);(bins[b]=bins[b]||[]).push(r)}const tall=Math.max(1,...Object.values(bins).map(b=>b.length)),sp=Math.min(G,(base-14)/tall);dots=[];
-for(const b in bins)bins[b].sort((a,b)=>b.cr-a.cr).forEach((r,i)=>{const px=b*G,py=base-4-i*sp;x.fillStyle=r.chp>=0?col.u:col.d;x.globalAlpha=Math.abs(r.chp)>=5||r.at?1:.5;x.beginPath();x.arc(px,py,r.at?G*.62:G*.42,0,7);x.fill();dots.push([px,py,r])});x.globalAlpha=1}
-$("map").onpointermove=$("map").onpointerdown=e=>{const b=$("map").getBoundingClientRect(),X=e.clientX-b.left,Y=e.clientY-b.top;let m=500,h;for(const d of dots){const q=(d[0]-X)**2+(d[1]-Y)**2;if(q<m){m=q;h=d[2]}}if(h)$("tip").innerHTML=`<b style="color:var(--ink)">${esc(h.s)}</b>${tvl(h.s)} ₹${n(h.lp)} <b class="${cl(h.chp)}">${pc(h.chp)}</b>, ${n(h.cr,1)} Cr traded${h.up?`, circuits ₹${n(h.dn)} and ₹${n(h.up)}`:", no fixed circuit"}`};
+for(const b in bins)bins[b].sort((a,b)=>b.cr-a.cr).forEach((r,i)=>{const px=b*G,py=base-4-i*sp;x.fillStyle=r.chp>=0?col.u:col.d;x.globalAlpha=Math.abs(r.chp)>=5||r.at?1:.5;x.beginPath();x.arc(px,py,r.at?G*.62:G*.42,0,7);x.fill();dots.push([px,py,r])});x.globalAlpha=1;if(pick)show(pick,pin)}
+/* pointing at a dot names it; a click keeps the box open, with both charts */
+let pick="",pin=false;
+function show(s,keep){const d=s&&dots.find(d=>d[2].s==s);pick=d?s:"";pin=!!(d&&keep);$("ring").hidden=$("pop").hidden=!d;if(!d)return;const r=d[2],p=$("pop"),w=$("mw").clientWidth;
+$("ring").style.left=d[0]+"px";$("ring").style.top=d[1]+"px";p.className=pin?"pin":"";
+const h=`<h3><span>${esc(s)}</span><span class="${cl(r.chp)}">${pc(r.chp)}</span></h3>${r.i.n?`<p>${esc(r.i.n)}</p>`:""}<p>₹${n(r.lp)}, ${n(r.cr,1)} Cr traded</p><p>${r.at?`At ${r.at=="U"?"upper":"lower"} circuit, ₹${n(r.at=="U"?r.up:r.dn)}`:r.up?`Circuits ₹${n(r.dn)} and ₹${n(r.up)}`:"No fixed circuit"}</p>${newsL(s)}`+(pin?`<div class="go"><a class="btn p" ${own1(s)}>Open chart</a><a class="btn" target="_blank" rel="noopener" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvn(s))}">TradingView</a></div>`:"");
+if(p._h!=h)p.innerHTML=p._h=h;
+p.style.left=p.style.top="0";const pw=p.offsetWidth,ph=p.offsetHeight;p.style.left=Math.max(0,Math.min(w-pw,d[0]-pw/2))+"px";p.style.top=(d[1]-ph-14>-110?d[1]-ph-14:d[1]+14)+"px"}
+const near=e=>{const b=$("map").getBoundingClientRect(),X=e.clientX-b.left,Y=e.clientY-b.top;let m=500,h="";for(const d of dots){const q=(d[0]-X)**2+(d[1]-Y)**2;if(q<m){m=q;h=d[2].s}}return h};
+$("map").onpointermove=e=>{if(e.pointerType=="touch")return;const s=near(e);$("map").style.cursor=s?"pointer":"";if(!pin&&s!=pick)show(s)};
+$("map").onpointerleave=()=>{if(!pin)show("")};
+$("map").onclick=e=>{const s=near(e);show(pin&&s==pick?"":s,true)};
+document.addEventListener("pointerdown",e=>{if(pin&&!e.target.closest("#mw"))show("")});document.addEventListener("keydown",e=>{if(e.key=="Escape"&&pick)show("")});
 const ro=new ResizeObserver(drawMap);ro.observe($("map"));
 function drawTop(){M=keep(F("map"));const c=f=>M.filter(f).length;$("c-map").innerHTML=label("map",M.length);
 $("head").textContent=`${n(c(r=>r.chp>0))} stocks up, ${n(c(r=>r.chp<0))} down`;
