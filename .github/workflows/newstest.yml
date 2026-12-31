@@ -1,0 +1,28 @@
+name: News test
+on: {push: {branches: [news-test]}}
+permissions: {contents: read}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > t.py <<'P'
+          import sys,time,re,urllib.parse;sys.path.insert(0,'live')
+          import engine as E, xml.etree.ElementTree as ET
+          for u in ["https://economictimes.indiatimes.com/markets/stocks/news/rssfeeds/2146843.cms","https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms","https://economictimes.indiatimes.com/markets/stocks/earnings/rssfeeds/2146846.cms","https://www.livemint.com/rss/markets","https://www.livemint.com/rss/companies","https://www.business-standard.com/rss/markets-106.rss","https://www.business-standard.com/rss/companies-101.rss","https://www.moneycontrol.com/rss/business.xml","https://www.moneycontrol.com/rss/marketreports.xml","https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml","https://www.thehindubusinessline.com/markets/stock-markets/feeder/default.rss","https://www.thehindubusinessline.com/companies/feeder/default.rss","https://feeds.feedburner.com/ndtvprofit-latest","https://www.financialexpress.com/market/feed/","https://www.zeebiz.com/india-markets.xml","https://scanx.trade/rss","https://news.google.com/rss/search?q=stocks+to+watch+india+shares+when:1d&hl=en-IN&gl=IN&ceid=IN:en"]:
+              try:
+                  c,r=E.fetch(u);it=list(ET.fromstring(r).iter("item")) if c==200 else []
+                  print(c,len(it),u,"|",(it[0].findtext("title") or "")[:70] if it else "","|",it[0].findtext("pubDate") if it else "")
+              except Exception as x:print("ERR",u,type(x).__name__,str(x)[:60])
+          n=["Kaynes Technology","Suzlon Energy","Titan","Glenmark Pharmaceuticals","Eternal","Bank of India","Dixon Technologies","Lodha Developers","Paytm","Trent","DLF","Voltas","Siemens","ABB India","Cummins India","Biocon","Lupin","Cipla","Wipro","Infosys","Vedanta","NMDC","SAIL","BHEL","BEL","HAL"]
+          G=[];B=[]
+          for i,q in enumerate(n):
+              for k,u in ((G,"https://news.google.com/rss/search?"+urllib.parse.urlencode({"q":f'"{q}" share when:7d',"hl":"en-IN","gl":"IN","ceid":"IN:en"})),(B,"https://www.bing.com/news/search?"+urllib.parse.urlencode({"q":f'"{q}" share',"format":"rss","cc":"in","setlang":"en-in","qft":'interval="8"'}))):
+                  try:k.append(E.fetch(u)[0])
+                  except Exception as x:k.append(type(x).__name__)
+              time.sleep(6)
+          print("google",G);print("bing",B)
+          P
+          python3 t.py
