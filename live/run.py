@@ -288,8 +288,12 @@ def main(mode):
     if tg:
         threading.Thread(target=e.loop, args=(e.tg_flush, 5), daemon=True).start()
     bot = my_bot() if tg else None
-    desk = NW.Desk(e, write, read)
-    desk.run()
+    desk = None
+    try:
+        desk = NW.Desk(e, write, read)
+        desk.run()
+    except Exception as x:                  # news is an extra: prices go on without it
+        print("news is off:", type(x).__name__, x)
     first = True
     while minute() < END and time.time() - began < MAX_RUN:
         time.sleep(60 - time.time() % 60 + 1)
@@ -317,7 +321,7 @@ def main(mode):
             if bot and b.ok:
                 bot.stored()
             if first or minute() % 15 == 0:
-                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "|", e.source.label, "|", e.problem, e.notice, e.tg_error, "| news", desk.found, "of", len(desk.asked), "filings", len(desk.files))
+                print(E.now().strftime("%H:%M"), len(e.feed), "alerts", "|", e.source.label, "|", e.problem, e.notice, e.tg_error, "| news", f"{desk.found} of {len(desk.asked)}, filings {len(desk.files)}" if desk else "off")
             first = False
 
 
