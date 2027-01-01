@@ -18,7 +18,7 @@ import engine as E
 FIELDS = {"c": "Change today", "f": "Move in the last 10 minutes", "g": "Opening gap", "v": "Volume", "t": "Traded today",
           "u": "Traded on a usual day", "p": "Price", "m": "Market value", "r": "RS rating", "h": "Below 52-week high", "d": "Below today's high"}
 FLAGS = {"a": "above its 50-day average", "b": "above its 200-day average", "U": "at its upper circuit", "q": "no penny, illiquid or weak stocks"}
-MOST, PER_DAY = 10, 60
+MOST, PER_DAY = 25, 60
 KEEP = {**E.DEFAULTS, **E.PRESETS["balanced"], "preset": "balanced"}
 
 
