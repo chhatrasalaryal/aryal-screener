@@ -6,6 +6,8 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import measure
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 IST = timezone(timedelta(hours=5, minutes=30))
 PORT = 8765
@@ -443,6 +445,8 @@ def digest(d, listed, today):
             line.append(e)
         if all(c[-i] > line[-i] for i in (1, 2, 3)) and line[-1] > line[-4]:
             r[f"e{k}"] = round(line[-1], 2)
+    if None not in c:
+        r["z"] = measure.numbers(h, low, c, v)
     return r
 
 
@@ -462,6 +466,7 @@ def read_screener(f, today):
         x = dict(zip(table["k"], row))
         info[x["s"]] = {"mc": x.get("mc"), "roe": x.get("roe"), "de": x.get("de"), "sg": x.get("sg"),
                         "off": x.get("off"), "x50": x.get("x50"), "x200": x.get("x200"), "rs": x.get("rs"), "g": x.get("g"), "n": x.get("n"),
+                        "pe": x.get("pe"), "pg": x.get("pg"),
                         "fin": any(w in (x.get("g") or "") for w in FINANCE), "fl": list(flags.get(x["s"], {}))}
     for n in names:
         if n.startswith("data/c/") and n.endswith(".json"):
@@ -471,7 +476,7 @@ def read_screener(f, today):
             except (KeyError, ValueError, TypeError, IndexError):
                 d = None
             if d:
-                out[sym] = {**d, **info.get(sym, {"fl": list(flags.get(sym, {}))})}
+                out[sym] = {**d, "ld": (listed.get(sym) or {}).get("l"), **info.get(sym, {"fl": list(flags.get(sym, {}))})}
     # a listed stock with no band row trades without a fixed circuit (F&O stocks)
     return {"v": 2, "as": table["as"], "bands": bands, "listed": list(listed), "s": out}
 
@@ -533,7 +538,8 @@ def apply_reference(stocks, ref):
             s.band = 0
         d = ref["s"].get(s.sym)
         if d:
-            s.q = {k: d.get(k) for k in ("turn", "dead", "mc", "roe", "de", "sg", "fin", "off", "x50", "x200", "rs", "g", "n")}
+            s.q = {k: d.get(k) for k in ("turn", "dead", "mc", "roe", "de", "sg", "fin", "off", "x50", "x200", "rs", "g", "n", "pe", "pg", "ld")}
+            s.q["z"] = d.get("z") or {}
             s.q["fl"] = d.get("fl") or []
             s.last, s.avgvol, s.avg10 = d["last"], d["vol"], d["v10"]
             s.hi52, s.hipl = d.get("hi52", 0.0), d.get("hipl", 0.0)

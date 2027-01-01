@@ -1,9 +1,11 @@
 """Your own alert rules, made on the live page and sent to the Telegram bot with one tap.
 
 A rule is a short text, the same on the page and here:   c>5;v>2;q;n=Strong and busy
-  letter > or < number   at least / at most, see FIELDS
+  letter > or < number   at least / at most, see FIELDS. > and then < on the same letter is one condition: between
   a, b, U, q             above the 50-day / 200-day average, at the upper circuit, skip penny, illiquid and weak stocks
   s=TCS+M&M              only these stocks
+  i=Banks - Regional     only this sector
+  k=2                    at least 2 of the number conditions are enough
   n=                     its name
   x=1a2b3c4d             replaces the rule with this id
 The list lives in rules.json on the `live` branch, locked like the prices. Only the owner's own chat can change it."""
@@ -14,9 +16,20 @@ import math
 import re
 
 import engine as E
+import measure
 
-FIELDS = {"c": "Change today", "f": "Move in the last 10 minutes", "g": "Opening gap", "v": "Volume", "t": "Traded today",
-          "u": "Traded on a usual day", "p": "Price", "m": "Market value", "r": "RS rating", "h": "Below 52-week high", "d": "Below today's high"}
+FIELDS = {
+    "c": "Change today", "O": "Change since the open", "f": "Move in the last 10 minutes", "g": "Opening gap", "d": "Below today's high",
+    "C": "Room to the upper circuit", "K": "Change yesterday", "w": "Above yesterday's high",
+    "W": "Change in 1 week", "M": "Change in 1 month", "N": "Change in 2 months", "Q": "Change in 3 months", "H": "Change in 6 months", "Y": "Change in 1 year",
+    "R": "Biggest rise within 3 months",
+    "h": "Below 52-week high", "L": "Above 52-week low", "z": "Above 20-day high", "y": "Above 50-day high",
+    "e": "From its 9-day average", "E": "From its 21-day average", "A": "From its 50-day average", "B": "From its 200-day average",
+    "r": "RS rating", "F": "RSI (14 days)",
+    "v": "Volume", "j": "Volume for this time of day", "V": "Volume yesterday", "Z": "Volume in the last 5 days", "t": "Traded today", "u": "Traded on a usual day",
+    "i": "Price range of the last 10 days", "T": "Price range of the last 20 days", "G": "Usual daily range",
+    "p": "Price", "m": "Market value", "S": "Return on equity", "P": "P/E ratio", "o": "Profit growth", "J": "Sales growth", "X": "Debt to equity", "D": "Months since listing"}
+COMPANY = {"m": "mc", "r": "rs", "u": "turn", "S": "roe", "P": "pe", "o": "pg", "J": "sg", "X": "de"}
 FLAGS = {"a": "above its 50-day average", "b": "above its 200-day average", "U": "at its upper circuit", "q": "no penny, illiquid or weak stocks"}
 MOST, PER_DAY = 25, 60
 KEEP = {**E.DEFAULTS, **E.PRESETS["balanced"], "preset": "balanced"}
@@ -32,17 +45,25 @@ def rule_id(code):
 
 def parse(code):
     """The rule as a dict, or None when it does not make sense."""
-    r = {"cs": [], "fl": set(), "s": [], "n": "", "x": ""}
+    r = {"cs": [], "fl": set(), "s": [], "n": "", "x": "", "i": "", "k": 0}
     if not code or len(code) > 500:
         return None
     for part in code.split(";"):
-        m = re.fullmatch(r"([a-z])([<>])(-?\d{1,8}(?:\.\d{1,3})?)", part)
+        m = re.fullmatch(r"([a-zA-Z])([<>])(-?\d{1,8}(?:\.\d{1,3})?)", part)
         if m and m[1] in FIELDS:
-            r["cs"].append((m[1], m[2], float(m[3])))
+            last = r["cs"][-1] if r["cs"] else None
+            if last and last[:2] == (m[1], ">") and m[2] == "<":
+                r["cs"][-1] = (m[1], "~", last[2], float(m[3]))
+            else:
+                r["cs"].append((m[1], m[2], float(m[3])))
         elif part in FLAGS:
             r["fl"].add(part)
         elif re.fullmatch(r"s=[A-Z0-9&+-]{1,300}", part):
             r["s"] = [x for x in part[2:].split("+") if x][:30]
+        elif re.fullmatch(r"i=[^;]{1,60}", part):
+            r["i"] = part[2:]
+        elif re.fullmatch(r"k=\d{1,2}", part):
+            r["k"] = int(part[2:])
         elif part.startswith("n="):
             r["n"] = part[2:42]
         elif re.fullmatch(r"x=[0-9a-f]{8}", part):
@@ -60,32 +81,48 @@ def clean(code):
 
 def show(k, v):
     v = f"{v:g}" if abs(v) < 1e5 else f"{v:.0f}"
-    return f"₹{v} Cr" if k in "tum" else f"₹{v}" if k == "p" else v if k == "r" else v + ("x normal" if k == "v" else "%")
+    return f"₹{v} Cr" if k in "tum" else f"₹{v}" if k == "p" else v if k in "rFXP" else f"{v} months" if k == "D" else v + ("x normal" if k in "vjVZ" else "%")
 
 
 def describe(r):
-    out = [f"{FIELDS[k]} {show(k, v)} or {'more' if op == '>' else 'less'}" for k, op, v in r["cs"]] + [FLAGS[f] for f in "abUq" if f in r["fl"]]
+    nums = [f"{FIELDS[k]} {show(k, v[0])} to {show(k, v[1])}" if op == "~" else f"{FIELDS[k]} {show(k, v[0])} or {'more' if op == '>' else 'less'}" for k, op, *v in r["cs"]]
+    if 0 < r["k"] < len(nums):
+        nums = [f"At least {r['k']} of these: " + ", ".join(nums)]
+    out = nums + [FLAGS[f] for f in "abUq" if f in r["fl"]]
     if r["s"]:
         out.append("only " + ", ".join(r["s"]))
+    if r["i"]:
+        out.append("sector " + r["i"])
     t = "; ".join(out)
     return t[:1].upper() + t[1:]
 
 
 def value(s, k):
     q = s.q or {}
+    if k in COMPANY:
+        return q.get(COMPANY[k])
     if k == "h":
-        return None if q.get("off") is None else -((1 + q["off"] / 100) * (1 + s.chp / 100) - 1) * 100
-    return {"c": lambda: s.chp, "f": lambda: s.move10, "g": lambda: s.gap, "v": lambda: s.vol / s.avgvol if s.avgvol else None, "t": lambda: s.cr,
-            "u": lambda: q.get("turn"), "p": lambda: s.lp, "m": lambda: q.get("mc"), "r": lambda: q.get("rs"), "d": lambda: s.offday}[k]()
+        return None if q.get("off") is None else -measure.adj(q["off"], s.chp)
+    if k == "D":
+        return None if not q.get("ld") else (E.now().date() - E.datetime.strptime(q["ld"], "%Y-%m-%d").date()).days / 30.44
+    if k in "vj":
+        now = E.now()
+        return s.vol / s.avgvol / (measure.pace(now.hour * 60 + now.minute) if k == "j" else 1) if s.avgvol else None
+    if k in measure.KEYS + "F" and k not in "ud":
+        return measure.live(k, q.get("z") or {}, s.chp)
+    return {"c": lambda: s.chp, "f": lambda: s.move10, "g": lambda: s.gap, "t": lambda: s.cr, "p": lambda: s.lp, "d": lambda: s.offday,
+            "O": lambda: None if not s.op else (s.lp / s.op - 1) * 100, "C": lambda: (s.up / s.lp - 1) * 100 if s.up and s.lp else None}[k]()
 
 
 def match(s, r, ready=True):
-    if r["s"] and s.sym not in r["s"]:
+    if r["s"] and s.sym not in r["s"] or r["i"] and (s.q or {}).get("g") != r["i"]:
         return False
-    for k, op, v in r["cs"]:
+    need, met = min(r["k"] or 99, len(r["cs"])), 0
+    for k, op, *v in r["cs"]:
         x = value(s, k)
-        if x is None or not math.isfinite(x) or (x < v - 1e-9 if op == ">" else x > v + 1e-9):
-            return False
+        met += x is not None and math.isfinite(x) and (op == "<" or x >= v[0] - 1e-9) and (op == ">" or x <= v[-1] + 1e-9)
+    if met < need:
+        return False
     for f, k in (("a", "x50"), ("b", "x200")):
         if f in r["fl"]:
             x = (s.q or {}).get(k)

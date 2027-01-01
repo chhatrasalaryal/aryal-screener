@@ -29,6 +29,7 @@ import time
 import urllib.request
 
 import engine as E
+import measure
 import news as NW
 import rules as R
 
@@ -195,16 +196,17 @@ def picture(e):
             "t": int(t), "day": e.day, "clock": e.clock().strftime("%H:%M"), "age": round(ages[len(ages) // 2]) if ages else None,
             "lag": round(getattr(e.source, "lag", 0) or 0), "problem": e.problem, "notice": e.notice, "src": getattr(e.source, "label", ""),
             "k": ["s", "chp", "lp", "up", "dn", "at", "cr", "vx", "gp", "dh", "mv"],
-            "r": [[s.sym, round(s.chp, 2), s.lp, s.up, s.dn, s.at, round(s.cr, 2), round(s.vol / s.avgvol, 1) if s.avgvol else 0,
+            "r": [[s.sym, round(s.chp, 2), s.lp, s.up, s.dn, s.at, round(s.cr, 2), round(s.vol / s.avgvol, 2) if s.avgvol else 0,
                    *(None if x is None else round(x, 2) for x in (s.gap, s.offday, s.move10))] for s in live],
             "fk": ["id", "time", "kind", "tone", "s", "text", "lp", "chp", "late"],
             "f": [[a["id"], a["time"], a["kind"], 1 if a["tone"] == "up" else 0, a["sym"], a["text"], a["lp"], a["chp"], 1 if a["late"] else 0] for a in e.feed]}
 
 
 def info(e):
-    keys = ["turn", "dead", "mc", "roe", "de", "sg", "fin", "fl", "off", "x50", "x200", "rs", "g", "n"]
-    return {"day": e.day, "as": e.as_of, "k": ["series", "band"] + keys,
-            "r": {s.sym: [s.series, s.band] + [s.q.get(k) for k in keys] for s in e.stocks.values()}}
+    keys = ["turn", "dead", "mc", "roe", "de", "sg", "fin", "fl", "off", "x50", "x200", "rs", "g", "n", "pe", "pg", "ld"]
+    z = [k for k in measure.KEYS]
+    return {"day": e.day, "as": e.as_of, "k": ["series", "band"] + keys + ["z" + k for k in z],
+            "r": {s.sym: [s.series, s.band] + [s.q.get(k) for k in keys] + [(s.q.get("z") or {}).get(k) for k in z] for s in e.stocks.values()}}
 
 
 def publish(e, b, first, desk=None):

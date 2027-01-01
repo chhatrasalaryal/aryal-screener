@@ -1,0 +1,23 @@
+name: Past days for testing rules
+on:
+  workflow_run: {workflows: ["Update data"], types: [completed]}
+  push: {branches: [main], paths: ["live/pastdays.py", "live/measure.py", ".github/workflows/pastdays.yml"]}
+  workflow_dispatch:
+permissions: {contents: write}
+concurrency: {group: pastdays, cancel-in-progress: true}
+jobs:
+  past:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: {GITHUB_TOKEN: "${{ github.token }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: mkdir /tmp/past && python live/pastdays.py /tmp/past/past.bin
+      - name: Publish as one commit, so the repo does not grow
+        run: |
+          cd /tmp/past && git init -qb tests
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Past days $(TZ=Asia/Kolkata date '+%d %b %Y')"
+          git push -qf "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" tests
