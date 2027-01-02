@@ -1,0 +1,1 @@
+sealedbox.js bundles tweetnacl (Unlicense, public domain) and blakejs (MIT, Copyright Dmitry Chestnykh and contributors).
